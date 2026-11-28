@@ -3,8 +3,7 @@
 //! Sprint 1: Gerüst, Ergebnis-Typ, Raum-Prüfung und `reconstruct_path`.
 //! (Schritt 2 von 3: `reconstruct_path` mit Tests)
 
-
-type NodeId = u32; 
+type NodeId = u32;
 
 /// Ergebnis einer Wegsuche.
 #[derive(Debug, PartialEq)]
