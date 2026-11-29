@@ -1,0 +1,105 @@
+/* ---------- Grundlagen ---------- */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  color: #1f2933;
+  background: #f5f7fa;
+}
+
+/* ---------- Layout: Sidebar links, Karte rechts ---------- */
+.app {
+  display: flex;
+  height: 100vh;
+}
+
+.sidebar {
+  width: 320px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  background: #ffffff;
+  border-right: 1px solid #d9e2ec;
+  overflow-y: auto;
+}
+
+.sidebar h1 {
+  margin: 0;
+  font-size: 1.4rem;
+}
+
+.map-area {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #829ab1;
+}
+
+/* ---------- Suchfeld ---------- */
+.search-input {
+  width: 100%;
+  padding: 8px 12px;
+  font-size: 1rem;
+  border: 1px solid #bcccdc;
+  border-radius: 6px;
+}
+
+.search-input:focus {
+  outline: 2px solid #2680c2;
+  border-color: transparent;
+}
+
+/* ---------- Listen in der Sidebar ---------- */
+.sidebar h2 {
+  margin: 0;
+  font-size: 1.1rem;
+}
+
+.item-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.item,
+.item-button {
+  display: block;
+  width: 100%;
+  padding: 8px 12px;
+  font-size: 1rem;
+  text-align: left;
+  background: #f0f4f8;
+  border: none;
+  border-radius: 6px;
+}
+
+.item-button {
+  cursor: pointer;
+}
+
+.item-button:hover {
+  background: #d9e2ec;
+}
+
+.back-button {
+  align-self: flex-start;
+  padding: 4px 0;
+  font-size: 0.9rem;
+  color: #2680c2;
+  background: none;
+  border: none;
+  cursor: pointer;
+}
