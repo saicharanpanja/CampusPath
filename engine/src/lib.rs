@@ -3,7 +3,9 @@
 // Sprint 1: Gerüst, Ergebnis-Typ, Raum-Prüfung und `reconstruct_path`.
 // (Schritt 2 von 3: `reconstruct_path` mit Tests)
 
-use parser::{BuildingGraph, NodeId};
+use parser::BuildingGraph;
+
+type NodeId = u32;
 
 // Ergebnis einer Wegsuche.
 #[derive(Debug, PartialEq)]
@@ -52,7 +54,7 @@ fn reconstruct_path(came_from: &[Option<NodeId>], goal: NodeId) -> Vec<NodeId> {
     let mut path = vec![goal];
     let mut current = goal;
 
-    while let Some(previous) = came_from[current] {
+    while let Some(previous) = came_from[current as usize] {
         path.push(previous);
         current = previous;
     }
@@ -92,12 +94,12 @@ mod tests {
 
     /// Verbindet zwei Knoten in beide Richtungen.
     fn connect(nodes: &mut [Node], a: NodeId, b: NodeId, weight: u32, barrier_free: bool) {
-        nodes[a].edges.push(Edge {
+        nodes[a as usize].edges.push(Edge {
             to: b,
             weight,
             kind: kind(barrier_free),
         });
-        nodes[b].edges.push(Edge {
+        nodes[b as usize].edges.push(Edge {
             to: a,
             weight,
             kind: kind(barrier_free),
