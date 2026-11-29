@@ -1,1 +1,508 @@
+//! CampusPath – Parser
+//!
+//! Liest die Gebäude-JSON (z. B. `oett67_ug1.json`) und die Laufweg-Masken (PNG)
+//! und baut daraus einen Graphen, auf dem die Engine A* laufen lassen kann.
+//!
+//! Ablauf von `build_graph`:
+//! 1. `load_json`: JSON einlesen → `BuildingInfo`
+//! 2. `parse_floor`: pro Stockwerk die Maske rastern (alle STEP_SIZE px ein Knoten)
+//!    und Nachbarn in 8 Richtungen verbinden
+//! 3. `connect_floors`: Treppen (NBF) und Aufzüge (BF) zwischen Stockwerken verbinden
+//! 4. `map_rooms`: jede Raumtür auf den nächsten begehbaren Knoten "snappen"
+//! 5. `find_closest_node`: Hilfsfunktion, nächster Knoten zu einer Pixelkoordinate
 
+use std::collections::HashMap;
+use std::error::Error;
+use std::fs;
+
+use serde::{Deserialize, Serialize};
+
+// ---------------------------------------------------------------------------
+// Konstanten
+// ---------------------------------------------------------------------------
+
+/// Abstand der Rasterpunkte in Pixeln.
+pub const STEP_SIZE: u32 = 15;
+/// Gewicht einer geraden Kante (= STEP_SIZE).
+pub const WEIGHT_STRAIGHT: u32 = STEP_SIZE;
+/// Gewicht einer diagonalen Kante (≈ 15 · √2, laut Team-Vorgabe 22).
+pub const WEIGHT_DIAGONAL: u32 = 22;
+/// Treppe: Gewicht pro halbem Stockwerk (ganzes Stockwerk = 300).
+pub const STAIRS_WEIGHT_PER_HALF_FLOOR: u32 = 150;
+/// Aufzug: Gewicht pro halbem Stockwerk (ganzes Stockwerk = 250).
+pub const ELEVATOR_WEIGHT_PER_HALF_FLOOR: u32 = 125;
+/// In der Maske sind die Laufwege SCHWARZ auf weißem Hintergrund.
+/// Ein Pixel ist begehbar, wenn sein Grauwert (0 = schwarz, 255 = weiß) darunter liegt.
+/// 128 statt 1, damit auch leicht graue Pixel (z. B. JPEG-Artefakte) zählen.
+pub const WALKABLE_THRESHOLD: u8 = 128;
+
+// ---------------------------------------------------------------------------
+// Datentypen: Gebäude-Infos (kommen aus der JSON)
+// ---------------------------------------------------------------------------
+
+/// Ein Stockwerk, so wie es in der JSON steht.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FloorInfo {
+    // Parser + Frontend
+    /// Ganze Stockwerke: -1 = UG1, 0 = EG, 1 = OG1, ...
+    pub floor: i8,
+
+    // Frontend
+    pub label: String,
+    pub map: String,
+
+    // Stehen nicht in der JSON – werden in `parse_floor` aus der Maske gesetzt.
+    #[serde(default)]
+    pub width: u32,
+    #[serde(default)]
+    pub height: u32,
+
+    // Parser
+    pub mask: String,
+    #[serde(default)]
+    pub rooms: HashMap<String, Vec<(u32, u32)>>,
+    #[serde(default)]
+    pub stairs: HashMap<String, (u32, u32)>,
+    #[serde(default)]
+    pub elevators: HashMap<String, (u32, u32)>,
+}
+
+/// Das ganze Gebäude: Name + alle Stockwerke.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BuildingInfo {
+    pub building: String,
+    pub floors: Vec<FloorInfo>,
+}
+
+// ---------------------------------------------------------------------------
+// Datentypen: Graph (Ergebnis des Parsers, Eingabe für die Engine)
+// ---------------------------------------------------------------------------
+
+/// Index eines Knotens in `BuildingGraph::nodes`.
+pub type NodeId = usize;
+
+/// Barrierefrei (BF) oder nicht barrierefrei (NBF).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum EdgeKind {
+    BF,
+    NBF,
+}
+
+/// Gerichtete Kante zu einem anderen Knoten.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Edge {
+    pub to: NodeId,
+    /// In Pixeln: 15 (gerade), 22 (diagonal), 125/250 (Aufzug), 150/300 (Treppe)
+    pub weight: u32,
+    pub kind: EdgeKind,
+}
+
+/// Ein begehbarer Punkt auf einem Stockwerk.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Node {
+    pub id: NodeId,
+    pub x: u32,
+    pub y: u32,
+    /// -1 = UG1, 0 = EG, 1 = OG1, ...
+    pub floor: i8,
+    pub edges: Vec<Edge>,
+}
+
+/// Der fertige Graph: alle Knoten + welche Knoten zu welchem Raum gehören.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BuildingGraph {
+    pub nodes: Vec<Node>,
+    pub rooms: HashMap<String, Vec<NodeId>>,
+}
+
+// ---------------------------------------------------------------------------
+// Funktionen
+// ---------------------------------------------------------------------------
+
+/// Einstiegspunkt: baut aus einer Gebäude-JSON den kompletten Graphen.
+pub fn build_graph(json_path: &str) -> Result<(BuildingGraph, BuildingInfo), Box<dyn Error>> {
+    let mut info = load_json(json_path)?;
+
+    let mut nodes: Vec<Node> = Vec::new();
+    for floor_info in info.floors.iter_mut() {
+        parse_floor(floor_info, &mut nodes)?;
+    }
+
+    // Treppen = nicht barrierefrei, Aufzüge = barrierefrei
+    connect_floors(
+        &info.floors,
+        &mut nodes,
+        EdgeKind::NBF,
+        STAIRS_WEIGHT_PER_HALF_FLOOR,
+    );
+    connect_floors(
+        &info.floors,
+        &mut nodes,
+        EdgeKind::BF,
+        ELEVATOR_WEIGHT_PER_HALF_FLOOR,
+    );
+
+    let rooms = map_rooms(&info.floors, &nodes);
+
+    Ok((BuildingGraph { nodes, rooms }, info))
+}
+
+/// Liest die JSON-Datei und wandelt sie mit serde in ein `BuildingInfo` um.
+fn load_json(json_path: &str) -> Result<BuildingInfo, Box<dyn Error>> {
+    let text = fs::read_to_string(json_path)?;
+    let info: BuildingInfo = serde_json::from_str(&text)?;
+    Ok(info)
+}
+
+/// Rastert die Maske eines Stockwerks und hängt die Knoten an `nodes` an.
+///
+/// * Die Maske wird in Zellen von STEP_SIZE × STEP_SIZE Pixeln aufgeteilt.
+/// * Enthält eine Zelle mindestens einen begehbaren (schwarzen) Pixel, bekommt sie
+///   einen Knoten, und zwar auf dem begehbaren Pixel, der der Zellmitte am nächsten ist.
+///   (Würde man nur einen festen Pixel pro Zelle prüfen, würden dünne Gänge
+///   übersehen und der Graph in viele Teile zerfallen.)
+/// * Jeder Knoten wird mit seinen bis zu 8 Nachbarzellen verbunden (gerade + diagonal),
+///   aber nur, wenn die Verbindungslinie komplett begehbar ist
+///   (sonst würde man durch Wände "springen").
+/// * Setzt nebenbei `width` und `height` des Stockwerks aus der Maskengröße.
+fn parse_floor(floor_info: &mut FloorInfo, nodes: &mut Vec<Node>) -> Result<(), Box<dyn Error>> {
+    let mask = image::open(&floor_info.mask)?.to_luma8();
+    let (width, height) = mask.dimensions();
+    floor_info.width = width;
+    floor_info.height = height;
+
+    let is_walkable = |x: u32, y: u32| mask.get_pixel(x, y)[0] < WALKABLE_THRESHOLD;
+
+    // Prüft STEP_SIZE Zwischenpunkte auf der Linie von a nach b.
+    let line_is_walkable = |(ax, ay): (u32, u32), (bx, by): (u32, u32)| {
+        let steps = STEP_SIZE as i64;
+        (1..steps).all(|i| {
+            let x = ax as i64 + (bx as i64 - ax as i64) * i / steps;
+            let y = ay as i64 + (by as i64 - ay as i64) * i / steps;
+            is_walkable(x as u32, y as u32)
+        })
+    };
+
+    // Anzahl Zellen (die letzte Zelle am Rand darf kleiner sein)
+    let cols = width.div_ceil(STEP_SIZE);
+    let rows = height.div_ceil(STEP_SIZE);
+
+    // grid[row * cols + col] = NodeId, falls die Zelle einen Knoten hat
+    let mut grid: Vec<Option<NodeId>> = vec![None; (cols * rows) as usize];
+
+    // 1) Knoten anlegen: pro Zelle den begehbaren Pixel nahe der Mitte suchen
+    for row in 0..rows {
+        for col in 0..cols {
+            let (x0, y0) = (col * STEP_SIZE, row * STEP_SIZE);
+            let (x1, y1) = ((x0 + STEP_SIZE).min(width), (y0 + STEP_SIZE).min(height));
+            let (cx, cy) = ((x0 + x1) / 2, (y0 + y1) / 2); // Zellmitte
+
+            let mut best: Option<(u32, u32, u32)> = None; // (Abstand², x, y)
+            for y in y0..y1 {
+                for x in x0..x1 {
+                    if is_walkable(x, y) {
+                        let d = x.abs_diff(cx).pow(2) + y.abs_diff(cy).pow(2);
+                        if best.is_none_or(|(bd, _, _)| d < bd) {
+                            best = Some((d, x, y));
+                        }
+                    }
+                }
+            }
+
+            if let Some((_, x, y)) = best {
+                let id = nodes.len();
+                nodes.push(Node {
+                    id,
+                    x,
+                    y,
+                    floor: floor_info.floor,
+                    edges: Vec::new(),
+                });
+                grid[(row * cols + col) as usize] = Some(id);
+            }
+        }
+    }
+
+    // 2) Kanten anlegen (8 Richtungen).
+    // Wir prüfen nur 4 "Vorwärts"-Richtungen und tragen die Kante in beide Knoten ein –
+    // so wird jedes Paar genau einmal betrachtet.
+    const DIRECTIONS: [(i64, i64, u32); 4] = [
+        (1, 0, WEIGHT_STRAIGHT),  // rechts
+        (0, 1, WEIGHT_STRAIGHT),  // unten
+        (1, 1, WEIGHT_DIAGONAL),  // unten rechts
+        (-1, 1, WEIGHT_DIAGONAL), // unten links
+    ];
+
+    for row in 0..rows {
+        for col in 0..cols {
+            let Some(a) = grid[(row * cols + col) as usize] else {
+                continue;
+            };
+
+            for (dc, dr, weight) in DIRECTIONS {
+                let (nc, nr) = (col as i64 + dc, row as i64 + dr);
+                if nc < 0 || nc >= cols as i64 || nr >= rows as i64 {
+                    continue;
+                }
+                let Some(b) = grid[(nr as u32 * cols + nc as u32) as usize] else {
+                    continue;
+                };
+
+                if !line_is_walkable((nodes[a].x, nodes[a].y), (nodes[b].x, nodes[b].y)) {
+                    continue;
+                }
+
+                nodes[a].edges.push(Edge {
+                    to: b,
+                    weight,
+                    kind: EdgeKind::BF,
+                });
+                nodes[b].edges.push(Edge {
+                    to: a,
+                    weight,
+                    kind: EdgeKind::BF,
+                });
+            }
+        }
+    }
+
+    Ok(())
+}
+
+/// Ordnet jedem Raumnamen die Knoten zu, die seinen Türen am nächsten liegen.
+/// Ein Raum mit mehreren Türen bekommt mehrere Knoten (doppelte werden entfernt).
+fn map_rooms(floors: &[FloorInfo], nodes: &[Node]) -> HashMap<String, Vec<NodeId>> {
+    let mut rooms: HashMap<String, Vec<NodeId>> = HashMap::new();
+
+    for floor in floors {
+        for (name, doors) in &floor.rooms {
+            for &door in doors {
+                match find_closest_node(nodes, floor.floor, door) {
+                    Some(id) => {
+                        let entry = rooms.entry(name.clone()).or_default();
+                        if !entry.contains(&id) {
+                            entry.push(id);
+                        }
+                    }
+                    None => eprintln!(
+                        "Warnung: Tür {:?} von Raum {} (Stockwerk {}) hat keinen Knoten",
+                        door, name, floor.floor
+                    ),
+                }
+            }
+        }
+    }
+
+    rooms
+}
+
+/// Verbindet benachbarte Stockwerke über gleichnamige Treppen (`EdgeKind::NBF`)
+/// bzw. Aufzüge (`EdgeKind::BF`), z. B. "T1" auf UG1 mit "T1" auf EG.
+///
+/// `floor` zählt ganze Stockwerke (UG1 = -1, EG = 0), ein Stockwerk = 2 halbe.
+/// Gewicht = `weight_per_half_floor` · 2 · Stockwerksabstand
+/// → Treppe 300, Aufzug 250 pro Stockwerk.
+fn connect_floors(
+    floors: &[FloorInfo],
+    nodes: &mut [Node],
+    kind: EdgeKind,
+    weight_per_half_floor: u32,
+) {
+    // Stockwerke von unten nach oben sortieren, dann immer zwei benachbarte betrachten
+    let mut sorted: Vec<&FloorInfo> = floors.iter().collect();
+    sorted.sort_by_key(|f| f.floor);
+
+    for pair in sorted.windows(2) {
+        let (lower, upper) = (pair[0], pair[1]);
+
+        let (lower_points, upper_points) = match kind {
+            EdgeKind::NBF => (&lower.stairs, &upper.stairs),
+            EdgeKind::BF => (&lower.elevators, &upper.elevators),
+        };
+
+        let floors_apart = (upper.floor as i16 - lower.floor as i16).unsigned_abs() as u32;
+        let weight = weight_per_half_floor * 2 * floors_apart;
+
+        for (name, &pos_lower) in lower_points {
+            // Nur verbinden, wenn es die Treppe/den Aufzug auch oben gibt
+            let Some(&pos_upper) = upper_points.get(name) else {
+                continue;
+            };
+
+            let a = find_closest_node(nodes, lower.floor, pos_lower);
+            let b = find_closest_node(nodes, upper.floor, pos_upper);
+            let (Some(a), Some(b)) = (a, b) else { continue };
+
+            nodes[a].edges.push(Edge {
+                to: b,
+                weight,
+                kind,
+            });
+            nodes[b].edges.push(Edge {
+                to: a,
+                weight,
+                kind,
+            });
+        }
+    }
+}
+
+/// Sucht den Knoten auf `floor`, der am nächsten an (x, y) liegt.
+/// Gibt `None` zurück, wenn das Stockwerk keine Knoten hat.
+fn find_closest_node(nodes: &[Node], floor: i8, (x, y): (u32, u32)) -> Option<NodeId> {
+    nodes
+        .iter()
+        .filter(|n| n.floor == floor)
+        .min_by_key(|n| {
+            let dx = n.x as i64 - x as i64;
+            let dy = n.y as i64 - y as i64;
+            dx * dx + dy * dy // Wurzel unnötig: Vergleich funktioniert auch quadriert
+        })
+        .map(|n| n.id)
+}
+
+// ---------------------------------------------------------------------------
+// Tests  (`cargo test -p parser`)
+// ---------------------------------------------------------------------------
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use image::{GrayImage, Luma};
+    use std::path::{Path, PathBuf};
+
+    /// Legt eine Test-Maske an: weißer Hintergrund, schwarzer Gang
+    /// über die ganze Breite (x = 0..=150) zwischen y_from und y_to.
+    fn write_corridor_mask(name: &str, y_from: u32, y_to: u32) -> PathBuf {
+        let path = std::env::temp_dir().join(format!("campuspath_{name}.png"));
+        let img = GrayImage::from_fn(151, 91, |_x, y| {
+            if (y_from..=y_to).contains(&y) {
+                Luma([0])
+            } else {
+                Luma([255])
+            }
+        });
+        img.save(&path).unwrap();
+        path
+    }
+
+    fn floor(floor: i8, mask: &Path) -> FloorInfo {
+        FloorInfo {
+            floor,
+            label: format!("F{floor}"),
+            map: String::new(),
+            width: 0,
+            height: 0,
+            mask: mask.to_string_lossy().into_owned(),
+            rooms: HashMap::from([("R1".to_string(), vec![(0, 0)])]),
+            stairs: HashMap::from([("T1".to_string(), (150, 37))]),
+            elevators: HashMap::from([("E1".to_string(), (0, 37))]),
+        }
+    }
+
+    #[test]
+    fn parse_floor_creates_grid_and_edges() {
+        let mask = write_corridor_mask("grid", 25, 50);
+        let mut f = floor(0, &mask);
+        let mut nodes = Vec::new();
+        parse_floor(&mut f, &mut nodes).unwrap();
+
+        assert_eq!((f.width, f.height), (151, 91));
+        // 11 Zellen in x-Richtung · 3 Zellzeilen (y 15–29, 30–44, 45–59)
+        assert_eq!(nodes.len(), 33);
+        assert!(nodes.iter().all(|n| (25..=50).contains(&n.y)));
+
+        // Knoten in der Mitte (Zellmitte 82/37 ist begehbar) hat 8 Nachbarn
+        let mid = nodes.iter().find(|n| n.x == 82 && n.y == 37).unwrap();
+        assert_eq!(mid.edges.len(), 8);
+        assert!(mid.edges.iter().all(|e| e.kind == EdgeKind::BF));
+        assert_eq!(
+            mid.edges
+                .iter()
+                .filter(|e| e.weight == WEIGHT_DIAGONAL)
+                .count(),
+            4
+        );
+        assert_eq!(
+            mid.edges
+                .iter()
+                .filter(|e| e.weight == WEIGHT_STRAIGHT)
+                .count(),
+            4
+        );
+    }
+
+    #[test]
+    fn thin_corridor_is_found_and_connected() {
+        // Nur 3 px breit (y = 40..=42) – liegt zwischen den Rasterzeilen 30 und 45
+        let mask = write_corridor_mask("thin", 40, 42);
+        let mut f = floor(0, &mask);
+        let mut nodes = Vec::new();
+        parse_floor(&mut f, &mut nodes).unwrap();
+
+        assert_eq!(nodes.len(), 11);
+        // Kette: die beiden Enden haben 1 Nachbarn, alle anderen 2
+        let degrees: Vec<usize> = nodes.iter().map(|n| n.edges.len()).collect();
+        assert_eq!(degrees.iter().filter(|&&d| d == 1).count(), 2);
+        assert_eq!(degrees.iter().filter(|&&d| d == 2).count(), 9);
+    }
+
+    #[test]
+    fn build_graph_end_to_end() {
+        let mask = write_corridor_mask("e2e", 25, 50);
+        let info = BuildingInfo {
+            building: "Test".into(),
+            floors: vec![floor(-1, &mask), floor(0, &mask)],
+        };
+        let json_path = std::env::temp_dir().join("campuspath_e2e.json");
+        fs::write(&json_path, serde_json::to_string(&info).unwrap()).unwrap();
+
+        let (graph, info) = build_graph(json_path.to_str().unwrap()).unwrap();
+        assert_eq!(info.floors[0].width, 151);
+
+        // Tür (0,0) liegt im weißen Bereich → wird auf den nächsten Gangknoten (7,25) gesnappt,
+        // einmal auf UG1 (-1) und einmal auf EG (0)
+        let r1 = &graph.rooms["R1"];
+        assert_eq!(r1.len(), 2);
+        assert!(
+            r1.iter()
+                .all(|&id| graph.nodes[id].x == 7 && graph.nodes[id].y == 25)
+        );
+
+        // UG1 → EG ist ein ganzes Stockwerk: Treppe 300 (NBF), Aufzug 250 (BF)
+        let all_edges: Vec<&Edge> = graph.nodes.iter().flat_map(|n| &n.edges).collect();
+        let stairs: Vec<_> = all_edges
+            .iter()
+            .filter(|e| e.kind == EdgeKind::NBF)
+            .collect();
+        assert_eq!(stairs.len(), 2);
+        assert!(stairs.iter().all(|e| e.weight == 300));
+        let lifts = all_edges
+            .iter()
+            .filter(|e| e.kind == EdgeKind::BF && e.weight == 250)
+            .count();
+        assert_eq!(lifts, 2);
+    }
+
+    #[test]
+    fn closest_node_respects_floor() {
+        let nodes = vec![
+            Node {
+                id: 0,
+                x: 0,
+                y: 0,
+                floor: 0,
+                edges: vec![],
+            },
+            Node {
+                id: 1,
+                x: 100,
+                y: 100,
+                floor: -1,
+                edges: vec![],
+            },
+        ];
+        assert_eq!(find_closest_node(&nodes, -1, (0, 0)), Some(1));
+        assert_eq!(find_closest_node(&nodes, 5, (0, 0)), None);
+    }
+}
