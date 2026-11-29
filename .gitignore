@@ -1,2 +1,5 @@
 # Compiled binaries and cache
 /target
+
+# Local editor / IDE settings
+.vscode/
