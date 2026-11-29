@@ -1,2 +1,3 @@
 # Compiled binaries and cache
 /target
+/frontend/dist
