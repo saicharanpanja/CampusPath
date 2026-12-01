@@ -5,7 +5,17 @@ fn main() {
     leptos::mount::mount_to_body(App);
 }
 
+/// Die ganze Seite: Sidebar links, Kartenbereich rechts.
 #[component]
 fn App() -> impl IntoView {
-    view! { <h1>"Hallo CampusPath!"</h1> }
+    view! {
+        <div class="app">
+            <aside class="sidebar">
+                <h1>"CampusPath"</h1>
+            </aside>
+            <main class="map-area">
+                <p>"Karte kommt hier hin"</p>
+            </main>
+        </div>
+    }
 }
