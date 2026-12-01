@@ -14,6 +14,7 @@
 use std::collections::HashMap;
 use std::error::Error;
 use std::fs;
+use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
@@ -67,9 +68,10 @@ pub struct FloorInfo {
     pub elevators: HashMap<String, (u32, u32)>,
 }
 
-/// Das ganze Gebäude: Name + alle Stockwerke.
+/// Das ganze Gebäude: ID, Name + alle Stockwerke.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BuildingInfo {
+    pub id: String,
     pub building: String,
     pub floors: Vec<FloorInfo>,
 }
@@ -120,7 +122,10 @@ pub struct BuildingGraph {
 // ---------------------------------------------------------------------------
 
 /// Einstiegspunkt: baut aus einer Gebäude-JSON den kompletten Graphen.
-pub fn build_graph(json_path: &str) -> Result<(BuildingGraph, BuildingInfo), Box<dyn Error>> {
+/// Akzeptiert beliebige Pfad-Typen (`&str`, `String`, `&Path`, `PathBuf`).
+pub fn build_graph(
+    json_path: impl AsRef<Path>,
+) -> Result<(BuildingGraph, BuildingInfo), Box<dyn Error>> {
     let mut info = load_json(json_path)?;
 
     let mut nodes: Vec<Node> = Vec::new();
@@ -148,7 +153,7 @@ pub fn build_graph(json_path: &str) -> Result<(BuildingGraph, BuildingInfo), Box
 }
 
 /// Liest die JSON-Datei und wandelt sie mit serde in ein `BuildingInfo` um.
-fn load_json(json_path: &str) -> Result<BuildingInfo, Box<dyn Error>> {
+fn load_json(json_path: impl AsRef<Path>) -> Result<BuildingInfo, Box<dyn Error>> {
     let text = fs::read_to_string(json_path)?;
     let info: BuildingInfo = serde_json::from_str(&text)?;
     Ok(info)
@@ -451,6 +456,7 @@ mod tests {
     fn build_graph_end_to_end() {
         let mask = write_corridor_mask("e2e", 25, 50);
         let info = BuildingInfo {
+            id: "id".into(),
             building: "Test".into(),
             floors: vec![floor(-1, &mask), floor(0, &mask)],
         };
