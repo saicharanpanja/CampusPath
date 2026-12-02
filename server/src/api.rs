@@ -2,8 +2,6 @@
 //!
 //! Mounts all REST endpoints under `/api` with shared [`AppState`].
 
-#![allow(dead_code)]
-
 mod building_info;
 mod building_list;
 mod indoor_route;
@@ -17,4 +15,5 @@ pub(crate) fn router() -> Router<Arc<AppState>> {
     Router::new()
         .route("/buildings", get(building_list::get_buildings))
         .route("/buildings/{id}", get(building_info::get_building_by_id))
+        .route("/buildings/{id}/route", get(indoor_route::get_route))
 }
