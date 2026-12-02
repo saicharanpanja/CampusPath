@@ -1,6 +1,8 @@
 //! In-memory server state and startup building data.
+//!
 
-pub(crate) use parser::{BuildingGraph, BuildingInfo};
+use parser::BuildingGraph;
+pub(crate) use parser::BuildingInfo;
 
 use serde::Serialize;
 use std::collections::HashMap;
@@ -30,7 +32,7 @@ pub(crate) struct BuildingData {
 }
 
 pub(crate) struct AppState {
-    // String from JSON filename (e.g. "gsp1", "oett67") = id
+    // Building ID from JSON (e.g. "gsp1", "oett67")
     pub(crate) buildings: HashMap<String, BuildingData>,
 }
 

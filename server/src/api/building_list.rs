@@ -7,13 +7,13 @@ use serde::Serialize;
 use std::sync::Arc;
 
 #[derive(Serialize)]
-pub(crate) struct BuildingSummary {
+pub(super) struct BuildingSummary {
     id: String,
     name: String,
 }
 
 /// `GET /api/buildings`
-pub(crate) async fn get_buildings(
+pub(super) async fn get_buildings(
     State(state): State<Arc<AppState>>,
 ) -> Json<Vec<BuildingSummary>> {
     let mut list: Vec<BuildingSummary> = state

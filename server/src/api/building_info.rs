@@ -8,13 +8,13 @@ use serde::Serialize;
 use std::sync::Arc;
 
 #[derive(Serialize)]
-pub(crate) struct BuildingResponse {
+pub(super) struct BuildingResponse {
     #[serde(flatten)]
     info: BuildingInfo,
     rooms: Vec<RoomInfo>,
 }
 
-pub(crate) async fn get_building_by_id(
+pub(super) async fn get_building_by_id(
     Path(id): Path<String>,
     State(state): State<Arc<AppState>>,
 ) -> Result<Json<BuildingResponse>, StatusCode> {

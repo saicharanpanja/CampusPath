@@ -1,9 +1,11 @@
-//! HTTP API routes and endpoint handlers.
+//! HTTP API router and endpoint registration.
+//!
+//! Mounts all REST endpoints under `/api` with shared [`AppState`].
 
 #![allow(dead_code)]
 
 mod building_info;
-pub(crate) mod building_list;
+mod building_list;
 mod indoor_route;
 
 use crate::state::AppState;
