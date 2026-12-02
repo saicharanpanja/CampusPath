@@ -114,6 +114,9 @@ dependencies = [
 [[package]]
 name = "engine"
 version = "0.1.0"
+dependencies = [
+ "parser",
+]
 
 [[package]]
 name = "fdeflate"
