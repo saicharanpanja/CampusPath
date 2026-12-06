@@ -24,7 +24,6 @@ pub(crate) struct RoomInfo {
     doors: Vec<Door>,
 }
 
-#[allow(dead_code)]
 pub(crate) struct BuildingData {
     pub(crate) graph: BuildingGraph,
     pub(crate) info: BuildingInfo,
