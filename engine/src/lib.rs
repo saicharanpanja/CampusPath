@@ -1,7 +1,5 @@
 // Engine: findet den kürzesten Weg zwischen zwei Räumen im `BuildingGraph`.
-//
 // Sprint 1: Gerüst, Ergebnis-Typ, Raum-Prüfung und `reconstruct_path`.
-// (Schritt 2 von 3: `reconstruct_path` mit Tests)
 
 use parser::{BuildingGraph, Node, NodeId};
 
@@ -15,8 +13,6 @@ pub struct PathResult {
 // Sucht den Weg von `start_room` nach `goal_room`.
 //
 // Gibt `None` zurück, wenn ein Raum unbekannt ist oder kein Weg existiert.
-// Sprint 1: Nur die Raum-Prüfung ist fertig, die Suche kommt in Sprint 2..
-
 pub fn find_path(
     graph: &BuildingGraph,
     start_room: &str,
@@ -39,12 +35,18 @@ pub fn find_path(
             total_cost: 0,
         });
     }
-    // TODO Sprint 2: A*-Suche hier einbauen.
+    // TODO: A*- Suche kommt im nächsten Schritt.
     None
 }
+/// Geschätzte Kosten pro Stockwerk für die Heuristik.
+/// Echt kostet ein ganzes Stockwerk mindestens 250 (Aufzug: 2 * 125).
+/// Wir nehmen absichtlich weniger, damit die Schätzung nie zu groß ist.
+const MIN_FLOOR_COST: u32 = 125;
+
 /// Schätzt die restlichen Kosten von `node` bis zur nächsten Ziel-Tür.
 ///
-/// Schätzung: Luftlinie in Pixeln. Sie ist nie größer als der echte Weg,
+/// 3D-Schätzung: Luftlinie in Pixeln + Stockwerk-Unterschied mal
+/// `MIN_FLOOR_COST`. Sie ist nie größer als der echte Weg,
 /// deshalb findet A* trotzdem immer den kürzesten Weg.
 #[allow(dead_code)] // wird bald von find_path benutzt
 fn heuristic(node: &Node, goals: &[NodeId], nodes: &[Node]) -> u32 {
@@ -57,8 +59,13 @@ fn heuristic(node: &Node, goals: &[NodeId], nodes: &[Node]) -> u32 {
 
         // Satz des Pythagoras. `as u32` rundet ab, so schätzen wir nie zu viel.
         let flat = (dx * dx + dy * dy).sqrt() as u32;
-        if flat < best {
-            best = flat;
+
+        // Stockwerk-Unterschied, z. B. von -2 (UG) nach 1 (EG Z) = 3
+        let floors = u32::from(node.floor.abs_diff(goal_node.floor));
+        let distance = flat + floors * MIN_FLOOR_COST;
+
+        if distance < best {
+            best = distance;
         }
     }
     best
@@ -215,7 +222,16 @@ mod tests {
         let nodes = vec![new_node(0, 0, 0, 0), new_node(1, 30, 40, 0)];
         assert_eq!(heuristic(&nodes[0], &[1], &nodes), 50);
     }
+    #[test]
+    fn heuristic_adds_floor_difference() {
+        // Luftlinie 50 + 1 Stockwerk * 125 = 175.
+        let nodes = vec![new_node(0, 0, 0, 0), new_node(1, 30, 40, 1)];
+        assert_eq!(heuristic(&nodes[0], &[1], &nodes), 175);
 
+        // Von UG (-2) nach EG Z (1): 3 Stockwerke * 125 = 375.
+        let nodes = vec![new_node(0, 0, 0, -2), new_node(1, 0, 0, 1)];
+        assert_eq!(heuristic(&nodes[0], &[1], &nodes), 375);
+    }
     #[test]
     fn heuristic_is_zero_of_goals() {
         let nodes = vec![new_node(0, 15, 15, 0)];
