@@ -80,6 +80,7 @@ mod tests {
 
     // Kurznamen für die Tests: barrierefrei oder nicht.
     const BF: bool = true;
+    const NBF: bool = false;
 
     /// Erzeugt die passende EdgeKind.
     fn kind(barrier_free: bool) -> EdgeKind {
@@ -104,22 +105,38 @@ mod tests {
         });
     }
 
-    /// Kleiner Test-Graph auf einem Stockwerk:
+    /// Test-Graph auf einem Stockwerk:
     ///
-    /// A001 (0) --15-- Flur (1) --15-- A002 (2)
-    /// Raum "Abstellraum" hat keine Tür.
+    /// ```text
+    /// A001 (0) --15-- (1) --15-- A002 (2)
+    ///                   \          |
+    ///                  22 BF      15 BF
+    ///                     \        |
+    /// A001 (4) ---30 NBF--- A003 (3)
+    ///
+    /// Insel (5): keine Kanten
+    /// ```
+    /// A001 hat zwei Türen (0 und 4). Raum "Abstellraum" hat keine Tür.
     fn test_graph() -> BuildingGraph {
         let mut nodes = vec![
             new_node(0, 0, 0, 0),
             new_node(1, 15, 0, 0),
             new_node(2, 30, 0, 0),
+            new_node(3, 30, 15, 0),
+            new_node(4, 0, 15, 0),
+            new_node(5, 90, 90, 0),
         ];
         connect(&mut nodes, 0, 1, 15, BF);
         connect(&mut nodes, 1, 2, 15, BF);
+        connect(&mut nodes, 2, 3, 15, BF);
+        connect(&mut nodes, 1, 3, 22, BF);
+        connect(&mut nodes, 4, 3, 30, NBF);
 
         let mut rooms = HashMap::new();
-        rooms.insert("A001".to_string(), vec![0]);
+        rooms.insert("A001".to_string(), vec![0, 4]);
         rooms.insert("A002".to_string(), vec![2]);
+        rooms.insert("A003".to_string(), vec![3]);
+        rooms.insert("Insel".to_string(), vec![5]);
         rooms.insert("Abstellraum".to_string(), vec![]);
 
         BuildingGraph { nodes, rooms }
