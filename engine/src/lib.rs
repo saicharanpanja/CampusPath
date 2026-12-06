@@ -3,9 +3,7 @@
 // Sprint 1: Gerüst, Ergebnis-Typ, Raum-Prüfung und `reconstruct_path`.
 // (Schritt 2 von 3: `reconstruct_path` mit Tests)
 
-use parser::BuildingGraph;
-
-type NodeId = u32;
+use parser::{BuildingGraph, NodeId};
 
 // Ergebnis einer Wegsuche.
 #[derive(Debug, PartialEq)]
@@ -37,7 +35,7 @@ pub fn find_path(
     // Start und Ziel sind derselbe Raum: Weg der Länge 0.
     if start_room == goal_room {
         return Some(PathResult {
-            nodes: vec![start_doors[0] as u32],
+            nodes: vec![start_doors[0]],
             total_cost: 0,
         });
     }
@@ -54,7 +52,7 @@ fn reconstruct_path(came_from: &[Option<NodeId>], goal: NodeId) -> Vec<NodeId> {
     let mut path = vec![goal];
     let mut current = goal;
 
-    while let Some(previous) = came_from[current as usize] {
+    while let Some(previous) = came_from[current] {
         path.push(previous);
         current = previous;
     }
@@ -72,7 +70,7 @@ mod tests {
     //Neuer Knoten ohne Kanten
     fn new_node(id: NodeId, x: u32, y: u32, floor: i8) -> Node {
         Node {
-            id: id as usize,
+            id,
             x,
             y,
             floor,
@@ -94,13 +92,13 @@ mod tests {
 
     /// Verbindet zwei Knoten in beide Richtungen.
     fn connect(nodes: &mut [Node], a: NodeId, b: NodeId, weight: u32, barrier_free: bool) {
-        nodes[a as usize].edges.push(Edge {
-            to: b as usize,
+        nodes[a].edges.push(Edge {
+            to: b,
             weight,
             kind: kind(barrier_free),
         });
-        nodes[b as usize].edges.push(Edge {
-            to: a as usize,
+        nodes[b].edges.push(Edge {
+            to: a,
             weight,
             kind: kind(barrier_free),
         });
