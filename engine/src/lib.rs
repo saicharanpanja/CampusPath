@@ -3,7 +3,7 @@
 // Sprint 1: Gerüst, Ergebnis-Typ, Raum-Prüfung und `reconstruct_path`.
 // (Schritt 2 von 3: `reconstruct_path` mit Tests)
 
-use parser::{BuildingGraph, NodeId};
+use parser::{BuildingGraph, Node, NodeId};
 
 // Ergebnis einer Wegsuche.
 #[derive(Debug, PartialEq)]
@@ -42,16 +42,35 @@ pub fn find_path(
     // TODO Sprint 2: A*-Suche hier einbauen.
     None
 }
-// Baut den Weg rückwärts vom Ziel zum Start zusammen.
-//
-// `came_from[n]` sagt, von welchem Knoten wir zu `n` gekommen sind.
-// Der Startknoten hat `None`.
+/// Schätzt die restlichen Kosten von `node` bis zur nächsten Ziel-Tür.
+///
+/// Schätzung: Luftlinie in Pixeln. Sie ist nie größer als der echte Weg,
+/// deshalb findet A* trotzdem immer den kürzesten Weg.
+#[allow(dead_code)] // wird bald von find_path benutzt
+fn heuristic(node: &Node, goals: &[NodeId], nodes: &[Node]) -> u32 {
+    let mut best = u32::MAX;
 
-#[allow(dead_code)] // wird ab Sprint 2 von find_path benutzt
+    for &goal in goals {
+        let goal_node = &nodes[goal];
+        let dx = f64::from(node.x.abs_diff(goal_node.x));
+        let dy = f64::from(node.y.abs_diff(goal_node.y));
+
+        // Satz des Pythagoras. `as u32` rundet ab, so schätzen wir nie zu viel.
+        let flat = (dx * dx + dy * dy).sqrt() as u32;
+        if flat < best {
+            best = flat;
+        }
+    }
+    best
+}
+/// Baut den Weg rückwärts vom Ziel zum Start zusammen.
+///
+/// `came_from[n]` sagt, von welchem Knoten wir zu `n` gekommen sind.
+/// Der Startknoten hat `None`.
+#[allow(dead_code)] // wird bald von find_path benutzt
 fn reconstruct_path(came_from: &[Option<NodeId>], goal: NodeId) -> Vec<NodeId> {
     let mut path = vec![goal];
     let mut current = goal;
-
     while let Some(previous) = came_from[current] {
         path.push(previous);
         current = previous;
@@ -184,5 +203,13 @@ mod tests {
     fn reconstruct_path_start_is_goal() {
         let came_from = vec![None, Some(0)];
         assert_eq!(reconstruct_path(&came_from, 0), vec![0]);
+    }
+    // ---------- Sprint 2: Heuristik und A* ----------
+
+    #[test]
+    fn heuristic_is_straight_line() {
+        // (0,0) nach (30,40): Luftlinie 50.
+        let nodes = vec![new_node(0, 0, 0, 0), new_node(1, 30, 40, 0)];
+        assert_eq!(heuristic(&nodes[0], &[1], &nodes), 50);
     }
 }
