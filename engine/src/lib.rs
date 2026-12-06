@@ -233,6 +233,15 @@ mod tests {
         assert_eq!(heuristic(&nodes[0], &[1], &nodes), 375);
     }
     #[test]
+    fn heuristic_takes_nearest_goal() {
+        let nodes = vec![
+            new_node(0, 0, 0, 0),
+            new_node(1, 100, 0, 0),
+            new_node(2, 20, 0, 0),
+        ];
+        assert_eq!(heuristic(&nodes[0], &[1, 2], &nodes), 20);
+    }
+    #[test]
     fn heuristic_is_zero_of_goals() {
         let nodes = vec![new_node(0, 15, 15, 0)];
         assert_eq!(heuristic(&nodes[0], &[0], &nodes), 0);
