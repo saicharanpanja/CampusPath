@@ -161,6 +161,8 @@ mod tests {
         BuildingGraph { nodes, rooms }
     }
 
+    // ---------- Sprint 1: Gerüst, Ergebnis-Typ, Raum-Prüfung und `reconstruct_path` ----------
+
     #[test]
     fn unknown_start_room_gives_none() {
         let graph = test_graph();
@@ -204,6 +206,7 @@ mod tests {
         let came_from = vec![None, Some(0)];
         assert_eq!(reconstruct_path(&came_from, 0), vec![0]);
     }
+
     // ---------- Sprint 2: Heuristik und A* ----------
 
     #[test]
@@ -211,5 +214,11 @@ mod tests {
         // (0,0) nach (30,40): Luftlinie 50.
         let nodes = vec![new_node(0, 0, 0, 0), new_node(1, 30, 40, 0)];
         assert_eq!(heuristic(&nodes[0], &[1], &nodes), 50);
+    }
+
+    #[test]
+    fn heuristic_is_zero_of_goals() {
+        let nodes = vec![new_node(0, 15, 15, 0)];
+        assert_eq!(heuristic(&nodes[0], &[0], &nodes), 0);
     }
 }
