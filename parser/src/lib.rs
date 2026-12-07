@@ -44,7 +44,9 @@ pub const WALKABLE_THRESHOLD: u8 = 128;
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FloorInfo {
     // Parser + Frontend
-    /// Ganze Stockwerke: -1 = UG1, 0 = EG, 1 = OG1, ...
+    /// Gezählt in halben Stockwerken:
+    /// gerade = ganze Stockwerke (-2 = UG1, 0 = EG, 2 = OG1, ...),
+    /// ungerade = Zwischenetagen (-1 = UG1 Z, 1 = EG Z, 3 = OG1 Z, ...).
     pub floor: i8,
 
     // Frontend
@@ -103,7 +105,7 @@ pub struct Node {
     pub id: NodeId,
     pub x: u32,
     pub y: u32,
-    /// -1 = UG1, 0 = EG, 1 = OG1, ...
+    /// Halbe Stockwerke wie in `FloorInfo::floor` (gerade = ganz, ungerade = Zwischenetage).
     pub floor: i8,
     pub edges: Vec<Edge>,
 }
@@ -296,38 +298,37 @@ fn map_rooms(floors: &[FloorInfo], nodes: &[Node]) -> HashMap<String, Vec<NodeId
     rooms
 }
 
-/// Verbindet benachbarte Stockwerke über gleichnamige Treppen (`EdgeKind::NBF`)
-/// bzw. Aufzüge (`EdgeKind::BF`), z. B. "T1" auf UG1 mit "T1" auf EG.
+/// Verbindet Stockwerke über gleichnamige Treppen (`EdgeKind::NBF`)
+/// bzw. Aufzüge (`EdgeKind::BF`), z. B. "T1" auf UG1 mit "T1" auf UG1 Z.
 ///
-/// `floor` zählt ganze Stockwerke (UG1 = -1, EG = 0), ein Stockwerk = 2 halbe.
-/// Gewicht = `weight_per_half_floor` · 2 · Stockwerksabstand
-/// → Treppe 300, Aufzug 250 pro Stockwerk.
+/// `floor` zählt halbe Stockwerke (UG1 = -2, UG1 Z = -1, EG = 0, EG Z = 1, ...).
+/// Jede Treppe/jeder Aufzug wird mit dem nächsthöheren Stockwerk verbunden, auf dem
+/// es sie/ihn auch gibt. Hält ein Aufzug z. B. nicht auf der Zwischenetage, geht
+/// die Kante direkt von EG nach OG1.
+/// Gewicht = `weight_per_half_floor` · Anzahl halber Stockwerke dazwischen
+/// → Treppe 150/300, Aufzug 125/250 pro halbem/ganzem Stockwerk.
 fn connect_floors(
     floors: &[FloorInfo],
     nodes: &mut [Node],
     kind: EdgeKind,
     weight_per_half_floor: u32,
 ) {
-    // Stockwerke von unten nach oben sortieren, dann immer zwei benachbarte betrachten
+    // Stockwerke von unten nach oben sortieren
     let mut sorted: Vec<&FloorInfo> = floors.iter().collect();
     sorted.sort_by_key(|f| f.floor);
 
-    for pair in sorted.windows(2) {
-        let (lower, upper) = (pair[0], pair[1]);
-
-        let (lower_points, upper_points) = match kind {
-            EdgeKind::NBF => (&lower.stairs, &upper.stairs),
-            EdgeKind::BF => (&lower.elevators, &upper.elevators),
-        };
-
-        let floors_apart = (upper.floor as i16 - lower.floor as i16).unsigned_abs() as u32;
-        let weight = weight_per_half_floor * 2 * floors_apart;
-
-        for (name, &pos_lower) in lower_points {
-            // Nur verbinden, wenn es die Treppe/den Aufzug auch oben gibt
-            let Some(&pos_upper) = upper_points.get(name) else {
+    for (i, lower) in sorted.iter().enumerate() {
+        for (name, &pos_lower) in points_of(lower, kind) {
+            // Nächsthöheres Stockwerk suchen, auf dem es diese Treppe/diesen Aufzug gibt
+            let Some((upper, pos_upper)) = sorted[i + 1..]
+                .iter()
+                .find_map(|u| points_of(u, kind).get(name).map(|&p| (*u, p)))
+            else {
                 continue;
             };
+
+            let half_floors_apart = (upper.floor as i16 - lower.floor as i16).unsigned_abs() as u32;
+            let weight = weight_per_half_floor * half_floors_apart;
 
             let a = find_closest_node(nodes, lower.floor, pos_lower);
             let b = find_closest_node(nodes, upper.floor, pos_upper);
@@ -344,6 +345,14 @@ fn connect_floors(
                 kind,
             });
         }
+    }
+}
+
+/// Treppen (`NBF`) bzw. Aufzüge (`BF`) eines Stockwerks.
+fn points_of(floor: &FloorInfo, kind: EdgeKind) -> &HashMap<String, (u32, u32)> {
+    match kind {
+        EdgeKind::NBF => &floor.stairs,
+        EdgeKind::BF => &floor.elevators,
     }
 }
 
@@ -452,7 +461,7 @@ mod tests {
         let mask = write_corridor_mask("e2e", 25, 50);
         let info = BuildingInfo {
             building: "Test".into(),
-            floors: vec![floor(-1, &mask), floor(0, &mask)],
+            floors: vec![floor(-2, &mask), floor(0, &mask)],
         };
         let json_path = std::env::temp_dir().join("campuspath_e2e.json");
         fs::write(&json_path, serde_json::to_string(&info).unwrap()).unwrap();
@@ -461,7 +470,7 @@ mod tests {
         assert_eq!(info.floors[0].width, 151);
 
         // Tür (0,0) liegt im weißen Bereich → wird auf den nächsten Gangknoten (7,25) gesnappt,
-        // einmal auf UG1 (-1) und einmal auf EG (0)
+        // einmal auf UG1 (-2) und einmal auf EG (0)
         let r1 = &graph.rooms["R1"];
         assert_eq!(r1.len(), 2);
         assert!(
@@ -482,6 +491,51 @@ mod tests {
             .filter(|e| e.kind == EdgeKind::BF && e.weight == 250)
             .count();
         assert_eq!(lifts, 2);
+    }
+
+    #[test]
+    fn half_floors_are_connected() {
+        // EG (0), EG Z (1), OG1 (2). Die Treppe T1 gibt es überall,
+        // der Aufzug E1 hält nicht auf der Zwischenetage.
+        let mask = write_corridor_mask("half", 25, 50);
+        let mut eg_z = floor(1, &mask);
+        eg_z.elevators.clear();
+        let info = BuildingInfo {
+            building: "Test".into(),
+            floors: vec![floor(0, &mask), eg_z, floor(2, &mask)],
+        };
+        let json_path = std::env::temp_dir().join("campuspath_half.json");
+        fs::write(&json_path, serde_json::to_string(&info).unwrap()).unwrap();
+
+        let (graph, _) = build_graph(json_path.to_str().unwrap()).unwrap();
+
+        // Treppe: EG → EG Z und EG Z → OG1, je ein halbes Stockwerk = 150 (hin + zurück)
+        let stairs: Vec<&Edge> = graph
+            .nodes
+            .iter()
+            .flat_map(|n| &n.edges)
+            .filter(|e| e.kind == EdgeKind::NBF)
+            .collect();
+        assert_eq!(stairs.len(), 4);
+        assert!(
+            stairs
+                .iter()
+                .all(|e| e.weight == STAIRS_WEIGHT_PER_HALF_FLOOR)
+        );
+
+        // Aufzug: direkt EG → OG1, ein ganzes Stockwerk = 250 (hin + zurück)
+        let nodes = &graph.nodes;
+        let lifts: Vec<(i8, i8)> = nodes
+            .iter()
+            .flat_map(|n| {
+                n.edges
+                    .iter()
+                    .filter(|e| e.kind == EdgeKind::BF && e.weight == 250)
+                    .map(move |e| (n.floor, nodes[e.to].floor))
+            })
+            .collect();
+        assert_eq!(lifts.len(), 2);
+        assert!(lifts.contains(&(0, 2)) && lifts.contains(&(2, 0)));
     }
 
     #[test]
