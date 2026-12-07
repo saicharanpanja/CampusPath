@@ -6,4 +6,4 @@ edition.workspace = true
 publish.workspace = true
 
 [dependencies]
-parser = { path = "../parser" }
+parser = { workspace = true }
