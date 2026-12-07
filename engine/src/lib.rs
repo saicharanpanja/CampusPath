@@ -2,6 +2,8 @@
 // Sprint 1: Gerüst, Ergebnis-Typ, Raum-Prüfung und `reconstruct_path`.
 
 use parser::{BuildingGraph, Node, NodeId};
+use std::cmp::Reverse;
+use std::collections::BinaryHeap;
 
 // Ergebnis einer Wegsuche.
 #[derive(Debug, PartialEq)]
@@ -35,9 +37,60 @@ pub fn find_path(
             total_cost: 0,
         });
     }
-    // TODO: A*- Suche kommt im nächsten Schritt.
+    // ----------------A*- Suche-----------------
+    let node_count = graph.nodes.len();
+
+    // cost[n]      = billigste bisher bekannte Kosten vom Start bis n
+    // came_from[n] = Vorgänger von n auf diesem billigsten Weg
+    // done[n]      = n ist fertig, seine Kosten ändern sich nicht mehr
+    let mut cost = vec![u32::MAX; node_count];
+    let mut came_from: Vec<Option<NodeId>> = vec![None; node_count];
+    let mut done = vec![false; node_count];
+
+    // Warteschlange: holt immer den Knoten mit der kleinsten Schätzung
+    // "Kosten bis hier + Luftlinie bis zum Ziel" zuerst (A*).
+    // `Reverse` dreht die Reihenfolge um, weil BinaryHeap sonst den
+    // größten Wert zuerst liefert.
+    let mut queue = BinaryHeap::new();
+
+    // Alle Türen des Startraums sind mögliche Startpunkte (Kosten 0).
+    for &door in start_doors {
+        cost[door] = 0;
+        let estimate = heuristic(&graph.nodes[door], goal_doors, &graph.nodes);
+        queue.push(Reverse((estimate, door)));
+    }
+
+    while let Some(Reverse((_, current))) = queue.pop() {
+        // Jeden Knoten nur einmal bearbeiten.
+        if done[current] {
+            continue;
+        }
+        done[current] = true;
+
+        // Eine Tür des Zielraums erreicht: fertig.
+        if goal_doors.contains(&current) {
+            return Some(PathResult {
+                nodes: reconstruct_path(&came_from, current),
+                total_cost: cost[current],
+            });
+        }
+
+        // Alle Nachbarn von `current` anschauen.
+        for edge in &graph.nodes[current].edges {
+            let new_cost = cost[current] + edge.weight;
+            if new_cost < cost[edge.to] {
+                cost[edge.to] = new_cost;
+                came_from[edge.to] = Some(current);
+                let estimate = heuristic(&graph.nodes[edge.to], goal_doors, &graph.nodes);
+                queue.push(Reverse((new_cost + estimate, edge.to)));
+            }
+        }
+    }
+
+    // Warteschlange leer, aber Ziel nie erreicht: kein Weg.
     None
 }
+
 /// Geschätzte Kosten pro Stockwerk für die Heuristik.
 /// Echt kostet ein ganzes Stockwerk mindestens 250 (Aufzug: 2 * 125).
 /// Wir nehmen absichtlich weniger, damit die Schätzung nie zu groß ist.
@@ -48,7 +101,6 @@ const MIN_FLOOR_COST: u32 = 125;
 /// 3D-Schätzung: Luftlinie in Pixeln + Stockwerk-Unterschied mal
 /// `MIN_FLOOR_COST`. Sie ist nie größer als der echte Weg,
 /// deshalb findet A* trotzdem immer den kürzesten Weg.
-#[allow(dead_code)] // wird bald von find_path benutzt
 fn heuristic(node: &Node, goals: &[NodeId], nodes: &[Node]) -> u32 {
     let mut best = u32::MAX;
 
@@ -74,7 +126,6 @@ fn heuristic(node: &Node, goals: &[NodeId], nodes: &[Node]) -> u32 {
 ///
 /// `came_from[n]` sagt, von welchem Knoten wir zu `n` gekommen sind.
 /// Der Startknoten hat `None`.
-#[allow(dead_code)] // wird bald von find_path benutzt
 fn reconstruct_path(came_from: &[Option<NodeId>], goal: NodeId) -> Vec<NodeId> {
     let mut path = vec![goal];
     let mut current = goal;
@@ -212,6 +263,20 @@ mod tests {
     fn reconstruct_path_start_is_goal() {
         let came_from = vec![None, Some(0)];
         assert_eq!(reconstruct_path(&came_from, 0), vec![0]);
+    }
+    // ---------- Sprint 2: Suche ----------
+
+    #[test]
+    fn finds_shortest_path() {
+        let graph = test_graph();
+        let result = find_path(&graph, "A001", "A002", false);
+        assert_eq!(
+            result,
+            Some(PathResult {
+                nodes: vec![0, 1, 2],
+                total_cost: 30,
+            })
+        );
     }
 
     // ---------- Sprint 2: Heuristik und A* ----------
