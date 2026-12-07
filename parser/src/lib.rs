@@ -507,6 +507,7 @@ mod tests {
         let mut eg_z = floor(1, &mask);
         eg_z.elevators.clear();
         let info = BuildingInfo {
+            id: "id".into(),
             building: "Test".into(),
             floors: vec![floor(0, &mask), eg_z, floor(2, &mask)],
         };
