@@ -348,4 +348,56 @@ mod tests {
         let nodes = vec![new_node(0, 15, 15, 0)];
         assert_eq!(heuristic(&nodes[0], &[0], &nodes), 0);
     }
+
+    // 5x5-Raster mit 15 Pixel Abstand, gerade Kanten 15, schräge Kanten 22.
+    // Eine Wand bei x = 2 (y = 0 bis 3), nur unten bei y = 4 ist eine Lücke.
+    // Raum "Links" bei (0,0), Raum "Rechts" bei (4,0).
+    fn grid_with_wall() -> BuildingGraph {
+        let size = 5;
+        let is_wall = |x: usize, y: usize| x == 2 && y < 4;
+        let id = |x: usize, y: usize| y * size + x;
+
+        let mut nodes = Vec::new();
+        for y in 0..size {
+            for x in 0..size {
+                nodes.push(new_node(id(x, y), x as u32 * 15, y as u32 * 15, 0));
+            }
+        }
+
+        for y in 0..size {
+            for x in 0..size {
+                if is_wall(x, y) {
+                    continue;
+                }
+                // Nach rechts, nach unten und die zwei Diagonalen nach unten.
+                if x + 1 < size && !is_wall(x + 1, y) {
+                    connect(&mut nodes, id(x, y), id(x + 1, y), 15, BF);
+                }
+                if y + 1 < size && !is_wall(x, y + 1) {
+                    connect(&mut nodes, id(x, y), id(x, y + 1), 15, BF);
+                }
+                if x + 1 < size && y + 1 < size && !is_wall(x + 1, y + 1) {
+                    connect(&mut nodes, id(x, y), id(x + 1, y + 1), 22, BF);
+                }
+                if x > 0 && y + 1 < size && !is_wall(x - 1, y + 1) {
+                    connect(&mut nodes, id(x, y), id(x - 1, y + 1), 22, BF);
+                }
+            }
+        }
+
+        let mut rooms = HashMap::new();
+        rooms.insert("Links".to_string(), vec![id(0, 0)]);
+        rooms.insert("Rechts".to_string(), vec![id(4, 0)]);
+
+        BuildingGraph { nodes, rooms }
+    }
+
+    #[test]
+    fn a_star_goes_around_the_wall() {
+        // Bis zur Lücke (2,4): 2 schräg + 2 gerade = 74, zurück nach oben nochmal 74.
+        let graph = grid_with_wall();
+        let result = find_path(&graph, "Links", "Rechts", false).unwrap();
+        assert_eq!(result.total_cost, 148);
+        assert!(result.nodes.contains(&22)); // Knoten (2,4) = 4 * 5 + 2
+    }
 }
