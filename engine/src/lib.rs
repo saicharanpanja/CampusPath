@@ -1,27 +1,28 @@
-// Engine: findet den kürzesten Weg zwischen zwei Räumen im `BuildingGraph`.
-//
-// Sprint 1: Gerüst, Ergebnis-Typ, Raum-Prüfung und `reconstruct_path`.
-// (Schritt 2 von 3: `reconstruct_path` mit Tests)
+//! Engine: findet den kürzesten Weg zwischen zwei Räumen im `BuildingGraph`.
+//! Sprint 1: Gerüst, Ergebnis-Typ, Raum-Prüfung und `reconstruct_path`.
+//! Sprint 2: A*-Suche in `find_path` mit `heuristic` (Luftlinie +
+//!           Stockwerk-Unterschied), mehrere Türen pro Raum,
+//!           `barrier_free` überspringt nicht barrierefreie Kanten.
+use parser::{BuildingGraph, EdgeKind, Node, NodeId};
+use std::cmp::Reverse;
+use std::collections::BinaryHeap;
 
-use parser::{BuildingGraph, NodeId};
-
-// Ergebnis einer Wegsuche.
+/// Ergebnis einer Wegsuche.
 #[derive(Debug, PartialEq)]
 pub struct PathResult {
     pub nodes: Vec<NodeId>, // Ordered Start -> Goal
     pub total_cost: u32,    // Total weighted pixel cost
 }
 
-// Sucht den Weg von `start_room` nach `goal_room`.
-//
-// Gibt `None` zurück, wenn ein Raum unbekannt ist oder kein Weg existiert.
-// Sprint 1: Nur die Raum-Prüfung ist fertig, die Suche kommt in Sprint 2..
-
+/// Sucht den kürzesten Weg von `start_room` nach `goal_room`.
+///
+/// Gibt `None` zurück, wenn ein Raum unbekannt ist oder kein Weg existiert.
+/// Mit `barrier_free = true` werden nur barrierefreie Kanten (BF) benutzt.
 pub fn find_path(
     graph: &BuildingGraph,
     start_room: &str,
     goal_room: &str,
-    _barrier_free: bool,
+    barrier_free: bool,
 ) -> Option<PathResult> {
     // Tür-Knoten der beiden Räume holen. `?` gibt sofort None zurück,
     // wenn es den Raum nicht gibt.
@@ -39,19 +40,102 @@ pub fn find_path(
             total_cost: 0,
         });
     }
-    // TODO Sprint 2: A*-Suche hier einbauen.
+    // ----------------A*- Suche-----------------
+    let node_count = graph.nodes.len();
+
+    // cost[n]      = billigste bisher bekannte Kosten vom Start bis n
+    // came_from[n] = Vorgänger von n auf diesem billigsten Weg
+    // done[n]      = n ist fertig, seine Kosten ändern sich nicht mehr
+    let mut cost = vec![u32::MAX; node_count];
+    let mut came_from: Vec<Option<NodeId>> = vec![None; node_count];
+    let mut done = vec![false; node_count];
+
+    // Warteschlange: holt immer den Knoten mit der kleinsten Schätzung
+    // "Kosten bis hier + Luftlinie bis zum Ziel" zuerst (A*).
+    // `Reverse` dreht die Reihenfolge um, weil BinaryHeap sonst den
+    // größten Wert zuerst liefert.
+    let mut queue = BinaryHeap::new();
+
+    // Alle Türen des Startraums sind mögliche Startpunkte (Kosten 0).
+    for &door in start_doors {
+        cost[door] = 0;
+        let estimate = heuristic(&graph.nodes[door], goal_doors, &graph.nodes);
+        queue.push(Reverse((estimate, door)));
+    }
+
+    while let Some(Reverse((_, current))) = queue.pop() {
+        // Jeden Knoten nur einmal bearbeiten.
+        if done[current] {
+            continue;
+        }
+        done[current] = true;
+
+        // Eine Tür des Zielraums erreicht: fertig.
+        if goal_doors.contains(&current) {
+            return Some(PathResult {
+                nodes: reconstruct_path(&came_from, current),
+                total_cost: cost[current],
+            });
+        }
+
+        // Alle Nachbarn von `current` anschauen.
+        for edge in &graph.nodes[current].edges {
+            // Treppen usw. überspringen, wenn ein barrierefreier Weg gesucht wird.
+            if barrier_free && matches!(edge.kind, EdgeKind::NBF) {
+                continue;
+            }
+            let new_cost = cost[current] + edge.weight;
+            if new_cost < cost[edge.to] {
+                cost[edge.to] = new_cost;
+                came_from[edge.to] = Some(current);
+                let estimate = heuristic(&graph.nodes[edge.to], goal_doors, &graph.nodes);
+                queue.push(Reverse((new_cost + estimate, edge.to)));
+            }
+        }
+    }
+
+    // Warteschlange leer, aber Ziel nie erreicht: kein Weg.
     None
 }
-// Baut den Weg rückwärts vom Ziel zum Start zusammen.
-//
-// `came_from[n]` sagt, von welchem Knoten wir zu `n` gekommen sind.
-// Der Startknoten hat `None`.
 
-#[allow(dead_code)] // wird ab Sprint 2 von find_path benutzt
+/// Geschätzte Kosten pro Stockwerk für die Heuristik.
+/// Echt kostet ein ganzes Stockwerk mindestens 250 (Aufzug: 2 * 125).
+/// Wir nehmen absichtlich weniger, damit die Schätzung nie zu groß ist.
+const MIN_FLOOR_COST: u32 = 125;
+
+/// Schätzt die restlichen Kosten von `node` bis zur nächsten Ziel-Tür.
+///
+/// 3D-Schätzung: Luftlinie in Pixeln + Stockwerk-Unterschied mal
+/// `MIN_FLOOR_COST`. Sie ist nie größer als der echte Weg,
+/// deshalb findet A* trotzdem immer den kürzesten Weg.
+fn heuristic(node: &Node, goals: &[NodeId], nodes: &[Node]) -> u32 {
+    let mut best = u32::MAX;
+
+    for &goal in goals {
+        let goal_node = &nodes[goal];
+        let dx = f64::from(node.x.abs_diff(goal_node.x));
+        let dy = f64::from(node.y.abs_diff(goal_node.y));
+
+        // Satz des Pythagoras. `as u32` rundet ab, so schätzen wir nie zu viel.
+        let flat = (dx * dx + dy * dy).sqrt() as u32;
+
+        // Stockwerk-Unterschied, z. B. von -2 (UG) nach 1 ( // Stockwerk-Unterschied, z. B. von -2 (UG) nach 2 = 4.) = 3
+        let floors = u32::from(node.floor.abs_diff(goal_node.floor));
+        let distance = flat + floors * MIN_FLOOR_COST;
+
+        if distance < best {
+            best = distance;
+        }
+    }
+    best
+}
+/// Baut den Weg rückwärts vom Ziel zum Start zusammen.
+///
+/// `came_from[n]` sagt, von welchem Knoten wir zu `n` gekommen sind.
+/// Der Startknoten hat `None`.
 fn reconstruct_path(came_from: &[Option<NodeId>], goal: NodeId) -> Vec<NodeId> {
     let mut path = vec![goal];
     let mut current = goal;
-
     while let Some(previous) = came_from[current] {
         path.push(previous);
         current = previous;
@@ -67,7 +151,7 @@ mod tests {
     use parser::{Edge, EdgeKind, Node};
     use std::collections::HashMap;
 
-    //Neuer Knoten ohne Kanten
+    ///Neuer Knoten ohne Kanten
     fn new_node(id: NodeId, x: u32, y: u32, floor: i8) -> Node {
         Node {
             id,
@@ -80,6 +164,7 @@ mod tests {
 
     // Kurznamen für die Tests: barrierefrei oder nicht.
     const BF: bool = true;
+    const NBF: bool = false;
 
     /// Erzeugt die passende EdgeKind.
     fn kind(barrier_free: bool) -> EdgeKind {
@@ -104,26 +189,44 @@ mod tests {
         });
     }
 
-    /// Kleiner Test-Graph auf einem Stockwerk:
+    /// Test-Graph auf einem Stockwerk:
     ///
-    /// A001 (0) --15-- Flur (1) --15-- A002 (2)
-    /// Raum "Abstellraum" hat keine Tür.
+    /// ```text
+    /// A001 (0) --15-- (1) --15-- A002 (2)
+    ///                   \          |
+    ///                  22 BF      15 BF
+    ///                     \        |
+    /// A001 (4) ---30 NBF--- A003 (3)
+    ///
+    /// Insel (5): keine Kanten
+    /// ```
+    /// A001 hat zwei Türen (0 und 4). Raum "Abstellraum" hat keine Tür.
     fn test_graph() -> BuildingGraph {
         let mut nodes = vec![
             new_node(0, 0, 0, 0),
             new_node(1, 15, 0, 0),
             new_node(2, 30, 0, 0),
+            new_node(3, 30, 15, 0),
+            new_node(4, 0, 15, 0),
+            new_node(5, 90, 90, 0),
         ];
         connect(&mut nodes, 0, 1, 15, BF);
         connect(&mut nodes, 1, 2, 15, BF);
+        connect(&mut nodes, 2, 3, 15, BF);
+        connect(&mut nodes, 1, 3, 22, BF);
+        connect(&mut nodes, 4, 3, 30, NBF);
 
         let mut rooms = HashMap::new();
-        rooms.insert("A001".to_string(), vec![0]);
+        rooms.insert("A001".to_string(), vec![0, 4]);
         rooms.insert("A002".to_string(), vec![2]);
+        rooms.insert("A003".to_string(), vec![3]);
+        rooms.insert("Insel".to_string(), vec![5]);
         rooms.insert("Abstellraum".to_string(), vec![]);
 
         BuildingGraph { nodes, rooms }
     }
+
+    // ---------- Sprint 1: Gerüst, Ergebnis-Typ, Raum-Prüfung und `reconstruct_path` ----------
 
     #[test]
     fn unknown_start_room_gives_none() {
@@ -167,5 +270,195 @@ mod tests {
     fn reconstruct_path_start_is_goal() {
         let came_from = vec![None, Some(0)];
         assert_eq!(reconstruct_path(&came_from, 0), vec![0]);
+    }
+    // ---------- Sprint 2: Suche ----------
+
+    #[test]
+    fn finds_shortest_path() {
+        let graph = test_graph();
+        let result = find_path(&graph, "A001", "A002", false);
+        assert_eq!(
+            result,
+            Some(PathResult {
+                nodes: vec![0, 1, 2],
+                total_cost: 30,
+            })
+        );
+    }
+
+    // ---------- Sprint 2: Heuristik und A* ----------
+    #[test]
+    fn barrier_free_avoids_nbf_edges() {
+        // Die Kante 4-3 ist NBF, also Umweg über Tür 0: 15 + 22 = 37.
+        let graph = test_graph();
+        let result = find_path(&graph, "A001", "A003", true);
+        assert_eq!(
+            result,
+            Some(PathResult {
+                nodes: vec![0, 1, 3],
+                total_cost: 37,
+            })
+        );
+    }
+
+    #[test]
+    fn uses_the_best_door() {
+        // Von Tür 4 direkt zu A003 kostet 30, von Tür 0 aus kostet es 37.
+        let graph = test_graph();
+        let result = find_path(&graph, "A001", "A003", false);
+        assert_eq!(
+            result,
+            Some(PathResult {
+                nodes: vec![4, 3],
+                total_cost: 30,
+            })
+        );
+    }
+
+    #[test]
+    fn unreachable_room_gives_none() {
+        let graph = test_graph();
+        assert_eq!(find_path(&graph, "A001", "Insel", false), None);
+    }
+
+    #[test]
+    fn heuristic_is_straight_line() {
+        // (0,0) nach (30,40): Luftlinie 50.
+        let nodes = vec![new_node(0, 0, 0, 0), new_node(1, 30, 40, 0)];
+        assert_eq!(heuristic(&nodes[0], &[1], &nodes), 50);
+    }
+    #[test]
+    fn heuristic_adds_floor_difference() {
+        // Luftlinie 50 + 1 Stockwerk * 125 = 175.
+        let nodes = vec![new_node(0, 0, 0, 0), new_node(1, 30, 40, 1)];
+        assert_eq!(heuristic(&nodes[0], &[1], &nodes), 175);
+
+        // Von UG (-2) nach EG Z (1): 3 Stockwerke * 125 = 375.
+        let nodes = vec![new_node(0, 0, 0, -2), new_node(1, 0, 0, 1)];
+        assert_eq!(heuristic(&nodes[0], &[1], &nodes), 375);
+    }
+    #[test]
+    fn heuristic_takes_nearest_goal() {
+        let nodes = vec![
+            new_node(0, 0, 0, 0),
+            new_node(1, 100, 0, 0),
+            new_node(2, 20, 0, 0),
+        ];
+        assert_eq!(heuristic(&nodes[0], &[1, 2], &nodes), 20);
+    }
+    #[test]
+    fn heuristic_is_zero_of_goals() {
+        let nodes = vec![new_node(0, 15, 15, 0)];
+        assert_eq!(heuristic(&nodes[0], &[0], &nodes), 0);
+    }
+
+    // 5x5-Raster mit 15 Pixel Abstand, gerade Kanten 15, schräge Kanten 22.
+    // Eine Wand bei x = 2 (y = 0 bis 3), nur unten bei y = 4 ist eine Lücke.
+    // Raum "Links" bei (0,0), Raum "Rechts" bei (4,0).
+    fn grid_with_wall() -> BuildingGraph {
+        let size = 5;
+        let is_wall = |x: usize, y: usize| x == 2 && y < 4;
+        let id = |x: usize, y: usize| y * size + x;
+
+        let mut nodes = Vec::new();
+        for y in 0..size {
+            for x in 0..size {
+                nodes.push(new_node(id(x, y), x as u32 * 15, y as u32 * 15, 0));
+            }
+        }
+
+        for y in 0..size {
+            for x in 0..size {
+                if is_wall(x, y) {
+                    continue;
+                }
+                // Nach rechts, nach unten und die zwei Diagonalen nach unten.
+                if x + 1 < size && !is_wall(x + 1, y) {
+                    connect(&mut nodes, id(x, y), id(x + 1, y), 15, BF);
+                }
+                if y + 1 < size && !is_wall(x, y + 1) {
+                    connect(&mut nodes, id(x, y), id(x, y + 1), 15, BF);
+                }
+                if x + 1 < size && y + 1 < size && !is_wall(x + 1, y + 1) {
+                    connect(&mut nodes, id(x, y), id(x + 1, y + 1), 22, BF);
+                }
+                if x > 0 && y + 1 < size && !is_wall(x - 1, y + 1) {
+                    connect(&mut nodes, id(x, y), id(x - 1, y + 1), 22, BF);
+                }
+            }
+        }
+
+        let mut rooms = HashMap::new();
+        rooms.insert("Links".to_string(), vec![id(0, 0)]);
+        rooms.insert("Rechts".to_string(), vec![id(4, 0)]);
+
+        BuildingGraph { nodes, rooms }
+    }
+
+    #[test]
+    fn a_star_goes_around_the_wall() {
+        // Bis zur Lücke (2,4): 2 schräg + 2 gerade = 74, zurück nach oben nochmal 74.
+        let graph = grid_with_wall();
+        let result = find_path(&graph, "Links", "Rechts", false).unwrap();
+        assert_eq!(result.total_cost, 148);
+        assert!(result.nodes.contains(&22)); // Knoten (2,4) = 4 * 5 + 2
+    }
+
+    // Zwei Stockwerke (0 und 1), Raum "Unten" und Raum "Oben".
+    //
+    // Stockwerk 1:  (3) Treppe oben --15-- Oben (5) --270-- (4) Aufzug oben
+    //                    |                                    |
+    //               300 NBF (Treppe)                     250 BF (Aufzug)
+    //                    |                                    |
+    // Stockwerk 0:  (1) Treppe unten --15-- Unten (0) --300-- (2) Aufzug unten
+    fn two_floor_graph() -> BuildingGraph {
+        let mut nodes = vec![
+            new_node(0, 0, 0, 0),
+            new_node(1, 15, 0, 0),
+            new_node(2, 300, 0, 0),
+            new_node(3, 15, 0, 1),
+            new_node(4, 300, 0, 1),
+            new_node(5, 30, 0, 1),
+        ];
+        connect(&mut nodes, 0, 1, 15, BF);
+        connect(&mut nodes, 0, 2, 300, BF);
+        connect(&mut nodes, 1, 3, 300, NBF); // Treppe
+        connect(&mut nodes, 2, 4, 250, BF); // Aufzug
+        connect(&mut nodes, 3, 5, 15, BF);
+        connect(&mut nodes, 4, 5, 270, BF);
+
+        let mut rooms = HashMap::new();
+        rooms.insert("Unten".to_string(), vec![0]);
+        rooms.insert("Oben".to_string(), vec![5]);
+
+        BuildingGraph { nodes, rooms }
+    }
+
+    #[test]
+    fn multi_floor_takes_stairs() {
+        // Treppe: 15 + 300 + 15 = 330, Aufzug wäre 300 + 250 + 270 = 820.
+        let graph = two_floor_graph();
+        let result = find_path(&graph, "Unten", "Oben", false);
+        assert_eq!(
+            result,
+            Some(PathResult {
+                nodes: vec![0, 1, 3, 5],
+                total_cost: 330,
+            })
+        );
+    }
+
+    #[test]
+    fn multi_floor_barrier_free_takes_elevator() {
+        // Treppe ist NBF, also muss der Aufzug genommen werden: 820.
+        let graph = two_floor_graph();
+        let result = find_path(&graph, "Unten", "Oben", true);
+        assert_eq!(
+            result,
+            Some(PathResult {
+                nodes: vec![0, 2, 4, 5],
+                total_cost: 820,
+            })
+        );
     }
 }
