@@ -1,20 +1,23 @@
-// Engine: findet den kürzesten Weg zwischen zwei Räumen im `BuildingGraph`.
-// Sprint 1: Gerüst, Ergebnis-Typ, Raum-Prüfung und `reconstruct_path`.
-
+//! Engine: findet den kürzesten Weg zwischen zwei Räumen im `BuildingGraph`.
+//! Sprint 1: Gerüst, Ergebnis-Typ, Raum-Prüfung und `reconstruct_path`.
+//! Sprint 2: A*-Suche in `find_path` mit `heuristic` (Luftlinie +
+//!           Stockwerk-Unterschied), mehrere Türen pro Raum,
+//!           `barrier_free` überspringt nicht barrierefreie Kanten.
 use parser::{BuildingGraph, EdgeKind, Node, NodeId};
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 
-// Ergebnis einer Wegsuche.
+/// Ergebnis einer Wegsuche.
 #[derive(Debug, PartialEq)]
 pub struct PathResult {
     pub nodes: Vec<NodeId>, // Ordered Start -> Goal
     pub total_cost: u32,    // Total weighted pixel cost
 }
 
-// Sucht den Weg von `start_room` nach `goal_room`.
-//
-// Gibt `None` zurück, wenn ein Raum unbekannt ist oder kein Weg existiert.
+/// Sucht den kürzesten Weg von `start_room` nach `goal_room`.
+///
+/// Gibt `None` zurück, wenn ein Raum unbekannt ist oder kein Weg existiert.
+/// Mit `barrier_free = true` werden nur barrierefreie Kanten (BF) benutzt.
 pub fn find_path(
     graph: &BuildingGraph,
     start_room: &str,
@@ -116,7 +119,7 @@ fn heuristic(node: &Node, goals: &[NodeId], nodes: &[Node]) -> u32 {
         // Satz des Pythagoras. `as u32` rundet ab, so schätzen wir nie zu viel.
         let flat = (dx * dx + dy * dy).sqrt() as u32;
 
-        // Stockwerk-Unterschied, z. B. von -2 (UG) nach 1 (EG Z) = 3
+        // Stockwerk-Unterschied, z. B. von -2 (UG) nach 1 ( // Stockwerk-Unterschied, z. B. von -2 (UG) nach 2 = 4.) = 3
         let floors = u32::from(node.floor.abs_diff(goal_node.floor));
         let distance = flat + floors * MIN_FLOOR_COST;
 
@@ -148,7 +151,7 @@ mod tests {
     use parser::{Edge, EdgeKind, Node};
     use std::collections::HashMap;
 
-    //Neuer Knoten ohne Kanten
+    ///Neuer Knoten ohne Kanten
     fn new_node(id: NodeId, x: u32, y: u32, floor: i8) -> Node {
         Node {
             id,
