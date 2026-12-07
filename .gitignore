@@ -1,5 +1,6 @@
 # Compiled binaries and cache
 /target
+/frontend/dist
 
 # Local editor / IDE settings
 .vscode/
