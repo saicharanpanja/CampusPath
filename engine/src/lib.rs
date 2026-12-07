@@ -280,6 +280,25 @@ mod tests {
     }
 
     // ---------- Sprint 2: Heuristik und A* ----------
+    #[test]
+    fn uses_the_best_door() {
+        // Von Tür 4 direkt zu A003 kostet 30, von Tür 0 aus kostet es 37.
+        let graph = test_graph();
+        let result = find_path(&graph, "A001", "A003", false);
+        assert_eq!(
+            result,
+            Some(PathResult {
+                nodes: vec![4, 3],
+                total_cost: 30,
+            })
+        );
+    }
+
+    #[test]
+    fn unreachable_room_gives_none() {
+        let graph = test_graph();
+        assert_eq!(find_path(&graph, "A001", "Insel", false), None);
+    }
 
     #[test]
     fn heuristic_is_straight_line() {
