@@ -400,4 +400,62 @@ mod tests {
         assert_eq!(result.total_cost, 148);
         assert!(result.nodes.contains(&22)); // Knoten (2,4) = 4 * 5 + 2
     }
+
+    // Zwei Stockwerke (0 und 1), Raum "Unten" und Raum "Oben".
+    //
+    // Stockwerk 1:  (3) Treppe oben --15-- Oben (5) --270-- (4) Aufzug oben
+    //                    |                                    |
+    //               300 NBF (Treppe)                     250 BF (Aufzug)
+    //                    |                                    |
+    // Stockwerk 0:  (1) Treppe unten --15-- Unten (0) --300-- (2) Aufzug unten
+    fn two_floor_graph() -> BuildingGraph {
+        let mut nodes = vec![
+            new_node(0, 0, 0, 0),
+            new_node(1, 15, 0, 0),
+            new_node(2, 300, 0, 0),
+            new_node(3, 15, 0, 1),
+            new_node(4, 300, 0, 1),
+            new_node(5, 30, 0, 1),
+        ];
+        connect(&mut nodes, 0, 1, 15, BF);
+        connect(&mut nodes, 0, 2, 300, BF);
+        connect(&mut nodes, 1, 3, 300, NBF); // Treppe
+        connect(&mut nodes, 2, 4, 250, BF); // Aufzug
+        connect(&mut nodes, 3, 5, 15, BF);
+        connect(&mut nodes, 4, 5, 270, BF);
+
+        let mut rooms = HashMap::new();
+        rooms.insert("Unten".to_string(), vec![0]);
+        rooms.insert("Oben".to_string(), vec![5]);
+
+        BuildingGraph { nodes, rooms }
+    }
+
+    #[test]
+    fn multi_floor_takes_stairs() {
+        // Treppe: 15 + 300 + 15 = 330, Aufzug wäre 300 + 250 + 270 = 820.
+        let graph = two_floor_graph();
+        let result = find_path(&graph, "Unten", "Oben", false);
+        assert_eq!(
+            result,
+            Some(PathResult {
+                nodes: vec![0, 1, 3, 5],
+                total_cost: 330,
+            })
+        );
+    }
+
+    #[test]
+    fn multi_floor_barrier_free_takes_elevator() {
+        // Treppe ist NBF, also muss der Aufzug genommen werden: 820.
+        let graph = two_floor_graph();
+        let result = find_path(&graph, "Unten", "Oben", true);
+        assert_eq!(
+            result,
+            Some(PathResult {
+                nodes: vec![0, 2, 4, 5],
+                total_cost: 820,
+            })
+        );
+    }
 }
