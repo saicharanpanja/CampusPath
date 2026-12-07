@@ -1,7 +1,7 @@
 // Engine: findet den kürzesten Weg zwischen zwei Räumen im `BuildingGraph`.
 // Sprint 1: Gerüst, Ergebnis-Typ, Raum-Prüfung und `reconstruct_path`.
 
-use parser::{BuildingGraph, Node, NodeId};
+use parser::{BuildingGraph, EdgeKind, Node, NodeId};
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 
@@ -19,7 +19,7 @@ pub fn find_path(
     graph: &BuildingGraph,
     start_room: &str,
     goal_room: &str,
-    _barrier_free: bool,
+    barrier_free: bool,
 ) -> Option<PathResult> {
     // Tür-Knoten der beiden Räume holen. `?` gibt sofort None zurück,
     // wenn es den Raum nicht gibt.
@@ -77,6 +77,10 @@ pub fn find_path(
 
         // Alle Nachbarn von `current` anschauen.
         for edge in &graph.nodes[current].edges {
+            // Treppen usw. überspringen, wenn ein barrierefreier Weg gesucht wird.
+            if barrier_free && matches!(edge.kind, EdgeKind::NBF) {
+                continue;
+            }
             let new_cost = cost[current] + edge.weight;
             if new_cost < cost[edge.to] {
                 cost[edge.to] = new_cost;
@@ -280,6 +284,20 @@ mod tests {
     }
 
     // ---------- Sprint 2: Heuristik und A* ----------
+    #[test]
+    fn barrier_free_avoids_nbf_edges() {
+        // Die Kante 4-3 ist NBF, also Umweg über Tür 0: 15 + 22 = 37.
+        let graph = test_graph();
+        let result = find_path(&graph, "A001", "A003", true);
+        assert_eq!(
+            result,
+            Some(PathResult {
+                nodes: vec![0, 1, 3],
+                total_cost: 37,
+            })
+        );
+    }
+
     #[test]
     fn uses_the_best_door() {
         // Von Tür 4 direkt zu A003 kostet 30, von Tür 0 aus kostet es 37.
