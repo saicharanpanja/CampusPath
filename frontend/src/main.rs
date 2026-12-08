@@ -1,5 +1,4 @@
 use frontend::api::{fetch_building, fetch_buildings};
-use frontend::sample_data::{sample_buildings, sample_rooms};
 use frontend::search::filter_by_query;
 use frontend::types::{BuildingResponse, BuildingSummary};
 use leptos::prelude::*;
@@ -88,86 +87,109 @@ fn NotFoundView() -> impl IntoView {
     }
 }
 
-/// Building list (wired to live `buildings` data in step 4).
+/// Gebäudeliste aus Live-Daten zeigen.
 #[component]
-fn BuildingList(
-    #[allow(unused_variables)] buildings: LocalResource<Result<Vec<BuildingSummary>, String>>,
-) -> impl IntoView {
-    let sample = sample_buildings();
+fn BuildingList(buildings: LocalResource<Result<Vec<BuildingSummary>, String>>) -> impl IntoView {
     let query = RwSignal::new(String::new());
 
-    let filtered = move || filter_by_query(&sample, &query.get(), |b| b.name.as_str());
-
     view! {
-        <h2>"Gebäude"</h2>
-        <input
-            class="search-input"
-            type="search"
-            placeholder="Gebäude suchen …"
-            prop:value=move || query.get()
-            on:input=move |ev| query.set(event_target_value(&ev))
-        />
-        <ul class="item-list">
-            <For
-                each=filtered
-                key=|b| b.id.clone()
-                children=move |b| {
-                    let href = format!("/{}", b.id);
-                    view! {
-                        <li>
-                            <A href=href attr:class="item-button">
-                                {b.name}
-                            </A>
-                        </li>
-                    }
-                }
-            />
-        </ul>
+        {move || match buildings.get() {
+            None => view! { <p>"Gebäude werden geladen …"</p> }.into_any(),
+            Some(Err(err)) => {
+                view! { <p class="error">{format!("Gebäude konnten nicht geladen werden: {err}")}</p> }
+                    .into_any()
+            }
+            Some(Ok(_)) => view! {
+                <input
+                    class="search-input"
+                    type="search"
+                    placeholder="Gebäude suchen …"
+                    prop:value=move || query.get()
+                    on:input=move |ev| query.set(event_target_value(&ev))
+                />
+                <ul class="item-list">
+                    <For
+                        each=move || {
+                            buildings
+                                .get()
+                                .and_then(Result::ok)
+                                .map(|list| {
+                                    filter_by_query(&list, &query.get(), |b| b.name.as_str())
+                                })
+                                .unwrap_or_default()
+                        }
+                        key=|b| b.id.clone()
+                        children=move |b| {
+                            let href = format!("/{}", b.id);
+                            view! {
+                                <li>
+                                    <A href=href attr:class="item-button">
+                                        {b.name}
+                                    </A>
+                                </li>
+                            }
+                        }
+                    />
+                </ul>
+            }
+            .into_any(),
+        }}
     }
 }
 
-/// Room list for a building (wired to live `building` data in step 4).
+/// Raumliste aus Live-Daten zeigen.
 #[component]
 fn RoomList(
     building_id: Memo<String>,
-    #[allow(unused_variables)] building: LocalResource<Result<BuildingResponse, String>>,
+    building: LocalResource<Result<BuildingResponse, String>>,
 ) -> impl IntoView {
     let query = RwSignal::new(String::new());
 
-    let rooms = move || sample_rooms(&building_id.get());
-    let building_name = move || {
-        let id = building_id.get();
-        sample_buildings()
-            .into_iter()
-            .find(|b| b.id == id)
-            .map(|b| b.name)
-            .unwrap_or(id)
+    let building_name = move || match building.get() {
+        Some(Ok(data)) => data.info.building,
+        _ => building_id.get(),
     };
-
-    let filtered = move || filter_by_query(&rooms(), &query.get(), |r| r.name.as_str());
 
     view! {
         <A href="/" attr:class="back-button">
             "← Zurück zu den Gebäuden"
         </A>
         <h2>{building_name}</h2>
-        <input
-            class="search-input"
-            type="search"
-            placeholder="Raum suchen, z. B. U101 …"
-            prop:value=move || query.get()
-            on:input=move |ev| query.set(event_target_value(&ev))
-        />
-        <ul class="item-list">
-            <For
-                each=filtered
-                key=|r| r.name.clone()
-                children=move |r| {
-                    view! {
-                        <li class="item">{r.name}</li>
-                    }
-                }
-            />
-        </ul>
+        {move || match building.get() {
+            None => view! { <p>"Räume werden geladen …"</p> }.into_any(),
+            Some(Err(err)) => {
+                view! { <p class="error">{format!("Gebäude konnte nicht geladen werden: {err}")}</p> }
+                    .into_any()
+            }
+            Some(Ok(_)) => view! {
+                <input
+                    class="search-input"
+                    type="search"
+                    placeholder="Raum suchen, z. B. U101 …"
+                    prop:value=move || query.get()
+                    on:input=move |ev| query.set(event_target_value(&ev))
+                />
+                <ul class="item-list">
+                    <For
+                        each=move || {
+                            building
+                                .get()
+                                .and_then(Result::ok)
+                                .map(|data| {
+                                    filter_by_query(&data.rooms, &query.get(), |r| r.name.as_str())
+                                })
+                                .unwrap_or_default()
+                        }
+                        key=|r| r.name.clone()
+                        children=move |r| {
+                            view! {
+                                <li class="item">{r.name}</li>
+                            }
+                        }
+                    />
+                </ul>
+            }
+            .into_any(),
+        }}
     }
 }
