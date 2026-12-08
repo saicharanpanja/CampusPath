@@ -138,3 +138,36 @@ body {
   left: 0;
   pointer-events: none;
 }
+
+/* ---------- Stockwerk-Buttons ---------- */
+.floor-toggle {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 4px;
+  background: #ffffff;
+  border-radius: 8px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
+}
+
+.floor-button {
+  min-width: 56px;
+  padding: 8px 12px;
+  font-size: 0.95rem;
+  background: #f0f4f8;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.floor-button:hover {
+  background: #d9e2ec;
+}
+
+.floor-button.active {
+  color: #ffffff;
+  background: #2680c2;
+}
