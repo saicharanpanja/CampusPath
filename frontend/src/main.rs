@@ -1,3 +1,6 @@
+mod components;
+
+use components::map_panel::MapPanel;
 use frontend::api::{fetch_building, fetch_buildings};
 use frontend::search::filter_by_query;
 use frontend::types::{BuildingResponse, BuildingSummary};
@@ -54,6 +57,12 @@ fn BuildingView() -> impl IntoView {
         async move { fetch_building(&id).await }
     });
 
+    // Die Stockwerke aus den geladenen Gebäudedaten (leer, solange nichts da ist).
+    let floors = Signal::derive(move || match building.get() {
+        Some(Ok(data)) => data.info.floors,
+        _ => Vec::new(),
+    });
+
     view! {
         <div class="app">
             <aside class="sidebar">
@@ -61,8 +70,7 @@ fn BuildingView() -> impl IntoView {
                 <RoomList building_id=building_id building=building />
             </aside>
             <main class="map-area">
-                // `FloorToggle` und `MapViewer` mithilfe `building`.
-                <p>"Karte kommt hier hin"</p>
+                <MapPanel floors=floors />
             </main>
         </div>
     }
