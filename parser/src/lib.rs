@@ -340,7 +340,10 @@ fn map_rooms(floors: &[FloorInfo], nodes: &[Node]) -> HashMap<String, Vec<NodeId
 /// es sie/ihn auch gibt. Hält ein Aufzug z. B. nicht auf der Zwischenetage, geht
 /// die Kante direkt von EG nach OG1.
 /// Gewicht = `weight_per_half_floor` · Anzahl halber Stockwerke dazwischen
-/// → Treppe 150/300, Aufzug 125/250 pro halbem/ganzem Stockwerk.
+///          + waagrechter Abstand der beiden Knoten in Pixeln (aufgerundet)
+/// → Treppe 150/300, Aufzug 125/250 pro halbem/ganzem Stockwerk, plus der Weg,
+///   den man dabei auf der Karte zurücklegt (Treppen liegen oben und unten
+///   nicht immer an exakt derselben Stelle). So bleibt A* genau.
 fn connect_floors(
     floors: &[FloorInfo],
     nodes: &mut [Node],
@@ -361,12 +364,13 @@ fn connect_floors(
                 continue;
             };
 
-            let half_floors_apart = (upper.floor as i16 - lower.floor as i16).unsigned_abs() as u32;
-            let weight = weight_per_half_floor * half_floors_apart;
-
             let a = find_closest_node(nodes, lower.floor, pos_lower);
             let b = find_closest_node(nodes, upper.floor, pos_upper);
             let (Some(a), Some(b)) = (a, b) else { continue };
+
+            let half_floors_apart = (upper.floor as i16 - lower.floor as i16).unsigned_abs() as u32;
+            let weight = weight_per_half_floor * half_floors_apart
+                + horizontal_distance(&nodes[a], &nodes[b]);
 
             nodes[a].edges.push(Edge {
                 to: b,
@@ -380,6 +384,14 @@ fn connect_floors(
             });
         }
     }
+}
+
+/// Waagrechter Abstand zweier Knoten in Pixeln, aufgerundet.
+/// (Das Stockwerk spielt keine Rolle, nur x und y.)
+fn horizontal_distance(a: &Node, b: &Node) -> u32 {
+    let dx = a.x.abs_diff(b.x) as f64;
+    let dy = a.y.abs_diff(b.y) as f64;
+    (dx * dx + dy * dy).sqrt().ceil() as u32
 }
 
 /// Treppen (`NBF`) bzw. Aufzüge (`BF`) eines Stockwerks.
@@ -638,6 +650,86 @@ mod tests {
             .collect();
         assert_eq!(lifts.len(), 2);
         assert!(lifts.contains(&(0, 2)) && lifts.contains(&(2, 0)));
+    }
+
+    /// Baut einen Graphen aus zwei Stockwerken: EG (0) und OG1 (2), beide mit dem
+    /// Gang-Test-Bild. `change_og1` kann OG1 vorher anpassen.
+    fn two_floor_graph(name: &str, change_og1: impl FnOnce(&mut FloorInfo)) -> BuildingGraph {
+        let mask = write_corridor_mask(name, 25, 50);
+        let mut og1 = floor(2, &mask);
+        change_og1(&mut og1);
+        let info = BuildingInfo {
+            id: "id".into(),
+            building: "Test".into(),
+            floors: vec![floor(0, &mask), og1],
+        };
+        let json_path = std::env::temp_dir().join(format!("campuspath_{name}.json"));
+        fs::write(&json_path, building_json(&info)).unwrap();
+        build_graph(&json_path).unwrap().0
+    }
+
+    /// Alle Kanten, die zwischen zwei verschiedenen Stockwerken liegen.
+    fn floor_edges(graph: &BuildingGraph) -> Vec<(&Node, &Edge)> {
+        graph
+            .nodes
+            .iter()
+            .flat_map(|n| n.edges.iter().map(move |e| (n, e)))
+            .filter(|(n, e)| graph.nodes[e.to].floor != n.floor)
+            .collect()
+    }
+
+    #[test]
+    fn stairs_are_nbf_and_elevators_are_bf() {
+        // Treppe T1 bei (150, 37), Aufzug E1 bei (0, 37) – auf beiden Stockwerken
+        let graph = two_floor_graph("kinds", |_| {});
+        let edges = floor_edges(&graph);
+
+        // je 1 Treppe und 1 Aufzug, jeweils hin + zurück
+        assert_eq!(edges.len(), 4);
+        for (n, e) in edges {
+            if n.x == 150 {
+                assert_eq!(e.kind, EdgeKind::NBF, "Treppe muss NBF sein");
+            } else {
+                assert_eq!(e.kind, EdgeKind::BF, "Aufzug muss BF sein");
+            }
+        }
+    }
+
+    #[test]
+    fn vertical_weight_adds_horizontal_distance() {
+        // Auf OG1 liegt die Treppe 68 px weiter links als im EG
+        // (82 ist genau ein Rasterknoten, also wird nichts verschoben)
+        let graph = two_floor_graph("weights", |og1| {
+            og1.stairs.insert("T1".into(), (82, 37));
+        });
+
+        for (n, e) in floor_edges(&graph) {
+            let other = &graph.nodes[e.to];
+            let dist = horizontal_distance(n, other);
+            if e.kind == EdgeKind::NBF {
+                // EG (150, 37) -> OG1 (82, 37): ganzes Stockwerk + 68 px
+                assert_eq!(dist, 68);
+                assert_eq!(e.weight, 2 * STAIRS_WEIGHT_PER_HALF_FLOOR + 68);
+            } else {
+                // Aufzug liegt oben und unten gleich: nur das Stockwerk zählt
+                assert_eq!(dist, 0);
+                assert_eq!(e.weight, 2 * ELEVATOR_WEIGHT_PER_HALF_FLOOR);
+            }
+        }
+    }
+
+    #[test]
+    fn room_on_two_floors_keeps_doors_from_both() {
+        // R1 hat im EG eine Tür bei (0, 0) und in OG1 eine bei (150, 90)
+        let graph = two_floor_graph("rooms", |og1| {
+            og1.rooms.insert("R1".into(), vec![(150, 90)]);
+        });
+
+        let doors = &graph.rooms["R1"];
+        assert_eq!(doors.len(), 2, "Türen von beiden Stockwerken behalten");
+        let mut floors: Vec<i8> = doors.iter().map(|&id| graph.nodes[id].floor).collect();
+        floors.sort();
+        assert_eq!(floors, vec![0, 2]);
     }
 
     #[test]
