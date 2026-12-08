@@ -32,9 +32,12 @@ pub const WEIGHT_DIAGONAL: u32 = 22;
 pub const STAIRS_WEIGHT_PER_HALF_FLOOR: u32 = 150;
 /// Aufzug: Gewicht pro halbem Stockwerk (ganzes Stockwerk = 250).
 pub const ELEVATOR_WEIGHT_PER_HALF_FLOOR: u32 = 125;
-/// In der Maske sind die Laufwege SCHWARZ auf weißem Hintergrund.
-/// Ein Pixel ist begehbar, wenn sein Grauwert (0 = schwarz, 255 = weiß) darunter liegt.
-/// 128 statt 1, damit auch leicht graue Pixel (z. B. JPEG-Artefakte) zählen.
+/// Farben in der Maske (weißer Hintergrund):
+/// * SCHWARZ = Laufweg (barrierefrei)
+/// * ROT = Treppe innerhalb des Stockwerks (begehbar, aber nicht barrierefrei)
+///
+/// Ein Farbkanal gilt als "dunkel", wenn sein Wert (0–255) unter dieser Grenze liegt.
+/// 128 statt 1, damit auch leicht verfärbte Pixel (z. B. JPEG-Artefakte) zählen.
 pub const WALKABLE_THRESHOLD: u8 = 128;
 
 // ---------------------------------------------------------------------------
@@ -171,23 +174,43 @@ fn load_json(json_path: impl AsRef<Path>) -> Result<BuildingInfo, Box<dyn Error>
 /// * Jeder Knoten wird mit seinen bis zu 8 Nachbarzellen verbunden (gerade + diagonal),
 ///   aber nur, wenn die Verbindungslinie komplett begehbar ist
 ///   (sonst würde man durch Wände "springen").
+/// * Geht die Linie über einen roten Pixel (Treppe im selben Stockwerk),
+///   wird die Kante `NBF`, sonst `BF`.
 /// * Setzt nebenbei `width` und `height` des Stockwerks aus der Maskengröße.
 fn parse_floor(floor_info: &mut FloorInfo, nodes: &mut Vec<Node>) -> Result<(), Box<dyn Error>> {
-    let mask = image::open(&floor_info.mask)?.to_luma8();
+    let mask = image::open(&floor_info.mask)?.to_rgb8();
     let (width, height) = mask.dimensions();
     floor_info.width = width;
     floor_info.height = height;
 
-    let is_walkable = |x: u32, y: u32| mask.get_pixel(x, y)[0] < WALKABLE_THRESHOLD;
+    // Schwarz = Laufweg
+    let is_path = |x: u32, y: u32| {
+        let [r, g, b] = mask.get_pixel(x, y).0;
+        r < WALKABLE_THRESHOLD && g < WALKABLE_THRESHOLD && b < WALKABLE_THRESHOLD
+    };
+    // Rot = Treppe innerhalb des Stockwerks
+    let is_stairs = |x: u32, y: u32| {
+        let [r, g, b] = mask.get_pixel(x, y).0;
+        r >= WALKABLE_THRESHOLD && g < WALKABLE_THRESHOLD && b < WALKABLE_THRESHOLD
+    };
+    let is_walkable = |x: u32, y: u32| is_path(x, y) || is_stairs(x, y);
 
-    // Prüft STEP_SIZE Zwischenpunkte auf der Linie von a nach b.
-    let line_is_walkable = |(ax, ay): (u32, u32), (bx, by): (u32, u32)| {
+    // Prüft STEP_SIZE + 1 Punkte auf der Linie von a nach b (inkl. Start und Ende).
+    // None = Linie geht durch eine Wand, sonst BF oder NBF (wenn eine Treppe dabei ist).
+    let line_kind = |(ax, ay): (u32, u32), (bx, by): (u32, u32)| {
         let steps = STEP_SIZE as i64;
-        (1..steps).all(|i| {
-            let x = ax as i64 + (bx as i64 - ax as i64) * i / steps;
-            let y = ay as i64 + (by as i64 - ay as i64) * i / steps;
-            is_walkable(x as u32, y as u32)
-        })
+        let mut kind = EdgeKind::BF;
+        for i in 0..=steps {
+            let x = (ax as i64 + (bx as i64 - ax as i64) * i / steps) as u32;
+            let y = (ay as i64 + (by as i64 - ay as i64) * i / steps) as u32;
+            if !is_walkable(x, y) {
+                return None;
+            }
+            if is_stairs(x, y) {
+                kind = EdgeKind::NBF;
+            }
+        }
+        Some(kind)
     };
 
     // Anzahl Zellen (die letzte Zelle am Rand darf kleiner sein)
@@ -255,19 +278,20 @@ fn parse_floor(floor_info: &mut FloorInfo, nodes: &mut Vec<Node>) -> Result<(), 
                     continue;
                 };
 
-                if !line_is_walkable((nodes[a].x, nodes[a].y), (nodes[b].x, nodes[b].y)) {
+                let Some(kind) = line_kind((nodes[a].x, nodes[a].y), (nodes[b].x, nodes[b].y))
+                else {
                     continue;
-                }
+                };
 
                 nodes[a].edges.push(Edge {
                     to: b,
                     weight,
-                    kind: EdgeKind::BF,
+                    kind,
                 });
                 nodes[b].edges.push(Edge {
                     to: a,
                     weight,
-                    kind: EdgeKind::BF,
+                    kind,
                 });
             }
         }
@@ -382,7 +406,7 @@ fn find_closest_node(nodes: &[Node], floor: i8, (x, y): (u32, u32)) -> Option<No
 #[cfg(test)]
 mod tests {
     use super::*;
-    use image::{GrayImage, Luma};
+    use image::{GrayImage, Luma, Rgb, RgbImage};
     use std::path::{Path, PathBuf};
 
     /// Legt eine Test-Maske an: weißer Hintergrund, schwarzer Gang
@@ -443,6 +467,50 @@ mod tests {
                 .filter(|e| e.weight == WEIGHT_STRAIGHT)
                 .count(),
             4
+        );
+    }
+
+    #[test]
+    fn red_stairs_on_same_floor_are_not_barrier_free() {
+        // Schwarzer Gang (y = 25..=50) mit einer roten Treppe bei x = 70..=80
+        let path = std::env::temp_dir().join("campuspath_red_stairs.png");
+        RgbImage::from_fn(151, 91, |x, y| {
+            if !(25..=50).contains(&y) {
+                Rgb([255, 255, 255])
+            } else if (70..=80).contains(&x) {
+                Rgb([255, 0, 0])
+            } else {
+                Rgb([0, 0, 0])
+            }
+        })
+        .save(&path)
+        .unwrap();
+
+        let mut f = floor(2, &path);
+        let mut nodes = Vec::new();
+        parse_floor(&mut f, &mut nodes).unwrap();
+
+        // Die Treppe ist begehbar: der Gang zerfällt nicht in zwei Teile
+        assert_eq!(nodes.len(), 33);
+
+        for n in &nodes {
+            for e in &n.edges {
+                let (x1, x2) = (n.x.min(nodes[e.to].x), n.x.max(nodes[e.to].x));
+                // Kanten über die Treppe sind NBF, alle anderen BF
+                let crosses_stairs = x1 <= 80 && x2 >= 70;
+                let expected = if crosses_stairs {
+                    EdgeKind::NBF
+                } else {
+                    EdgeKind::BF
+                };
+                assert_eq!(e.kind, expected, "Kante ({x1}) -> ({x2})");
+            }
+        }
+        assert!(
+            nodes
+                .iter()
+                .flat_map(|n| &n.edges)
+                .any(|e| e.kind == EdgeKind::NBF)
         );
     }
 
