@@ -32,9 +32,12 @@ pub const WEIGHT_DIAGONAL: u32 = 22;
 pub const STAIRS_WEIGHT_PER_HALF_FLOOR: u32 = 150;
 /// Aufzug: Gewicht pro halbem Stockwerk (ganzes Stockwerk = 250).
 pub const ELEVATOR_WEIGHT_PER_HALF_FLOOR: u32 = 125;
-/// In der Maske sind die Laufwege SCHWARZ auf weißem Hintergrund.
-/// Ein Pixel ist begehbar, wenn sein Grauwert (0 = schwarz, 255 = weiß) darunter liegt.
-/// 128 statt 1, damit auch leicht graue Pixel (z. B. JPEG-Artefakte) zählen.
+/// Farben in der Maske (weißer Hintergrund):
+/// * SCHWARZ = Laufweg (barrierefrei)
+/// * ROT = Treppe innerhalb des Stockwerks (begehbar, aber nicht barrierefrei)
+///
+/// Ein Farbkanal gilt als "dunkel", wenn sein Wert (0–255) unter dieser Grenze liegt.
+/// 128 statt 1, damit auch leicht verfärbte Pixel (z. B. JPEG-Artefakte) zählen.
 pub const WALKABLE_THRESHOLD: u8 = 128;
 
 // ---------------------------------------------------------------------------
@@ -42,10 +45,16 @@ pub const WALKABLE_THRESHOLD: u8 = 128;
 // ---------------------------------------------------------------------------
 
 /// Ein Stockwerk, so wie es in der JSON steht.
+///
+/// Die Parser-Felder (`mask`, `rooms`, `stairs`, `elevators`) werden aus der JSON
+/// gelesen, aber beim Serialisieren weggelassen. So landen sie nicht in den
+/// Antworten der API ans Frontend.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FloorInfo {
     // Parser + Frontend
-    /// Ganze Stockwerke: -1 = UG1, 0 = EG, 1 = OG1, ...
+    /// Gezählt in halben Stockwerken:
+    /// gerade = ganze Stockwerke (-2 = UG1, 0 = EG, 2 = OG1, ...),
+    /// ungerade = Zwischenetagen (-1 = UG1 Z, 1 = EG Z, 3 = OG1 Z, ...).
     pub floor: i8,
 
     // Frontend
@@ -58,13 +67,14 @@ pub struct FloorInfo {
     #[serde(default)]
     pub height: u32,
 
-    // Parser
+    // Parser (nur lesen, nicht an Clients schicken)
+    #[serde(skip_serializing)]
     pub mask: String,
-    #[serde(default)]
+    #[serde(default, skip_serializing)]
     pub rooms: HashMap<String, Vec<(u32, u32)>>,
-    #[serde(default)]
+    #[serde(default, skip_serializing)]
     pub stairs: HashMap<String, (u32, u32)>,
-    #[serde(default)]
+    #[serde(default, skip_serializing)]
     pub elevators: HashMap<String, (u32, u32)>,
 }
 
@@ -105,7 +115,7 @@ pub struct Node {
     pub id: NodeId,
     pub x: u32,
     pub y: u32,
-    /// -1 = UG1, 0 = EG, 1 = OG1, ...
+    /// Halbe Stockwerke wie in `FloorInfo::floor` (gerade = ganz, ungerade = Zwischenetage).
     pub floor: i8,
     pub edges: Vec<Edge>,
 }
@@ -169,23 +179,43 @@ fn load_json(json_path: impl AsRef<Path>) -> Result<BuildingInfo, Box<dyn Error>
 /// * Jeder Knoten wird mit seinen bis zu 8 Nachbarzellen verbunden (gerade + diagonal),
 ///   aber nur, wenn die Verbindungslinie komplett begehbar ist
 ///   (sonst würde man durch Wände "springen").
+/// * Geht die Linie über einen roten Pixel (Treppe im selben Stockwerk),
+///   wird die Kante `NBF`, sonst `BF`.
 /// * Setzt nebenbei `width` und `height` des Stockwerks aus der Maskengröße.
 fn parse_floor(floor_info: &mut FloorInfo, nodes: &mut Vec<Node>) -> Result<(), Box<dyn Error>> {
-    let mask = image::open(&floor_info.mask)?.to_luma8();
+    let mask = image::open(&floor_info.mask)?.to_rgb8();
     let (width, height) = mask.dimensions();
     floor_info.width = width;
     floor_info.height = height;
 
-    let is_walkable = |x: u32, y: u32| mask.get_pixel(x, y)[0] < WALKABLE_THRESHOLD;
+    // Schwarz = Laufweg
+    let is_path = |x: u32, y: u32| {
+        let [r, g, b] = mask.get_pixel(x, y).0;
+        r < WALKABLE_THRESHOLD && g < WALKABLE_THRESHOLD && b < WALKABLE_THRESHOLD
+    };
+    // Rot = Treppe innerhalb des Stockwerks
+    let is_stairs = |x: u32, y: u32| {
+        let [r, g, b] = mask.get_pixel(x, y).0;
+        r >= WALKABLE_THRESHOLD && g < WALKABLE_THRESHOLD && b < WALKABLE_THRESHOLD
+    };
+    let is_walkable = |x: u32, y: u32| is_path(x, y) || is_stairs(x, y);
 
-    // Prüft STEP_SIZE Zwischenpunkte auf der Linie von a nach b.
-    let line_is_walkable = |(ax, ay): (u32, u32), (bx, by): (u32, u32)| {
+    // Prüft STEP_SIZE + 1 Punkte auf der Linie von a nach b (inkl. Start und Ende).
+    // None = Linie geht durch eine Wand, sonst BF oder NBF (wenn eine Treppe dabei ist).
+    let line_kind = |(ax, ay): (u32, u32), (bx, by): (u32, u32)| {
         let steps = STEP_SIZE as i64;
-        (1..steps).all(|i| {
-            let x = ax as i64 + (bx as i64 - ax as i64) * i / steps;
-            let y = ay as i64 + (by as i64 - ay as i64) * i / steps;
-            is_walkable(x as u32, y as u32)
-        })
+        let mut kind = EdgeKind::BF;
+        for i in 0..=steps {
+            let x = (ax as i64 + (bx as i64 - ax as i64) * i / steps) as u32;
+            let y = (ay as i64 + (by as i64 - ay as i64) * i / steps) as u32;
+            if !is_walkable(x, y) {
+                return None;
+            }
+            if is_stairs(x, y) {
+                kind = EdgeKind::NBF;
+            }
+        }
+        Some(kind)
     };
 
     // Anzahl Zellen (die letzte Zelle am Rand darf kleiner sein)
@@ -253,19 +283,20 @@ fn parse_floor(floor_info: &mut FloorInfo, nodes: &mut Vec<Node>) -> Result<(), 
                     continue;
                 };
 
-                if !line_is_walkable((nodes[a].x, nodes[a].y), (nodes[b].x, nodes[b].y)) {
+                let Some(kind) = line_kind((nodes[a].x, nodes[a].y), (nodes[b].x, nodes[b].y))
+                else {
                     continue;
-                }
+                };
 
                 nodes[a].edges.push(Edge {
                     to: b,
                     weight,
-                    kind: EdgeKind::BF,
+                    kind,
                 });
                 nodes[b].edges.push(Edge {
                     to: a,
                     weight,
-                    kind: EdgeKind::BF,
+                    kind,
                 });
             }
         }
@@ -301,42 +332,45 @@ fn map_rooms(floors: &[FloorInfo], nodes: &[Node]) -> HashMap<String, Vec<NodeId
     rooms
 }
 
-/// Verbindet benachbarte Stockwerke über gleichnamige Treppen (`EdgeKind::NBF`)
-/// bzw. Aufzüge (`EdgeKind::BF`), z. B. "T1" auf UG1 mit "T1" auf EG.
+/// Verbindet Stockwerke über gleichnamige Treppen (`EdgeKind::NBF`)
+/// bzw. Aufzüge (`EdgeKind::BF`), z. B. "T1" auf UG1 mit "T1" auf UG1 Z.
 ///
-/// `floor` zählt ganze Stockwerke (UG1 = -1, EG = 0), ein Stockwerk = 2 halbe.
-/// Gewicht = `weight_per_half_floor` · 2 · Stockwerksabstand
-/// → Treppe 300, Aufzug 250 pro Stockwerk.
+/// `floor` zählt halbe Stockwerke (UG1 = -2, UG1 Z = -1, EG = 0, EG Z = 1, ...).
+/// Jede Treppe/jeder Aufzug wird mit dem nächsthöheren Stockwerk verbunden, auf dem
+/// es sie/ihn auch gibt. Hält ein Aufzug z. B. nicht auf der Zwischenetage, geht
+/// die Kante direkt von EG nach OG1.
+/// Gewicht = `weight_per_half_floor` · Anzahl halber Stockwerke dazwischen
+///          + waagrechter Abstand der beiden Knoten in Pixeln (aufgerundet)
+/// → Treppe 150/300, Aufzug 125/250 pro halbem/ganzem Stockwerk, plus der Weg,
+///   den man dabei auf der Karte zurücklegt (Treppen liegen oben und unten
+///   nicht immer an exakt derselben Stelle). So bleibt A* genau.
 fn connect_floors(
     floors: &[FloorInfo],
     nodes: &mut [Node],
     kind: EdgeKind,
     weight_per_half_floor: u32,
 ) {
-    // Stockwerke von unten nach oben sortieren, dann immer zwei benachbarte betrachten
+    // Stockwerke von unten nach oben sortieren
     let mut sorted: Vec<&FloorInfo> = floors.iter().collect();
     sorted.sort_by_key(|f| f.floor);
 
-    for pair in sorted.windows(2) {
-        let (lower, upper) = (pair[0], pair[1]);
-
-        let (lower_points, upper_points) = match kind {
-            EdgeKind::NBF => (&lower.stairs, &upper.stairs),
-            EdgeKind::BF => (&lower.elevators, &upper.elevators),
-        };
-
-        let floors_apart = (upper.floor as i16 - lower.floor as i16).unsigned_abs() as u32;
-        let weight = weight_per_half_floor * 2 * floors_apart;
-
-        for (name, &pos_lower) in lower_points {
-            // Nur verbinden, wenn es die Treppe/den Aufzug auch oben gibt
-            let Some(&pos_upper) = upper_points.get(name) else {
+    for (i, lower) in sorted.iter().enumerate() {
+        for (name, &pos_lower) in points_of(lower, kind) {
+            // Nächsthöheres Stockwerk suchen, auf dem es diese Treppe/diesen Aufzug gibt
+            let Some((upper, pos_upper)) = sorted[i + 1..]
+                .iter()
+                .find_map(|u| points_of(u, kind).get(name).map(|&p| (*u, p)))
+            else {
                 continue;
             };
 
             let a = find_closest_node(nodes, lower.floor, pos_lower);
             let b = find_closest_node(nodes, upper.floor, pos_upper);
             let (Some(a), Some(b)) = (a, b) else { continue };
+
+            let half_floors_apart = (upper.floor as i16 - lower.floor as i16).unsigned_abs() as u32;
+            let weight = weight_per_half_floor * half_floors_apart
+                + horizontal_distance(&nodes[a], &nodes[b]);
 
             nodes[a].edges.push(Edge {
                 to: b,
@@ -349,6 +383,22 @@ fn connect_floors(
                 kind,
             });
         }
+    }
+}
+
+/// Waagrechter Abstand zweier Knoten in Pixeln, aufgerundet.
+/// (Das Stockwerk spielt keine Rolle, nur x und y.)
+fn horizontal_distance(a: &Node, b: &Node) -> u32 {
+    let dx = a.x.abs_diff(b.x) as f64;
+    let dy = a.y.abs_diff(b.y) as f64;
+    (dx * dx + dy * dy).sqrt().ceil() as u32
+}
+
+/// Treppen (`NBF`) bzw. Aufzüge (`BF`) eines Stockwerks.
+fn points_of(floor: &FloorInfo, kind: EdgeKind) -> &HashMap<String, (u32, u32)> {
+    match kind {
+        EdgeKind::NBF => &floor.stairs,
+        EdgeKind::BF => &floor.elevators,
     }
 }
 
@@ -373,7 +423,7 @@ fn find_closest_node(nodes: &[Node], floor: i8, (x, y): (u32, u32)) -> Option<No
 #[cfg(test)]
 mod tests {
     use super::*;
-    use image::{GrayImage, Luma};
+    use image::{GrayImage, Luma, Rgb, RgbImage};
     use std::path::{Path, PathBuf};
 
     /// Legt eine Test-Maske an: weißer Hintergrund, schwarzer Gang
@@ -403,6 +453,28 @@ mod tests {
             stairs: HashMap::from([("T1".to_string(), (150, 37))]),
             elevators: HashMap::from([("E1".to_string(), (0, 37))]),
         }
+    }
+
+    /// Schreibt ein `BuildingInfo` als JSON, wie es in `data/buildings/` liegt.
+    /// (`serde_json::to_string` geht nicht, weil es die Parser-Felder weglässt.)
+    fn building_json(info: &BuildingInfo) -> String {
+        let floors: Vec<_> = info
+            .floors
+            .iter()
+            .map(|f| {
+                serde_json::json!({
+                    "floor": f.floor,
+                    "label": f.label,
+                    "map": f.map,
+                    "mask": f.mask,
+                    "rooms": f.rooms,
+                    "stairs": f.stairs,
+                    "elevators": f.elevators,
+                })
+            })
+            .collect();
+        serde_json::json!({ "id": info.id, "building": info.building, "floors": floors })
+            .to_string()
     }
 
     #[test]
@@ -438,6 +510,50 @@ mod tests {
     }
 
     #[test]
+    fn red_stairs_on_same_floor_are_not_barrier_free() {
+        // Schwarzer Gang (y = 25..=50) mit einer roten Treppe bei x = 70..=80
+        let path = std::env::temp_dir().join("campuspath_red_stairs.png");
+        RgbImage::from_fn(151, 91, |x, y| {
+            if !(25..=50).contains(&y) {
+                Rgb([255, 255, 255])
+            } else if (70..=80).contains(&x) {
+                Rgb([255, 0, 0])
+            } else {
+                Rgb([0, 0, 0])
+            }
+        })
+        .save(&path)
+        .unwrap();
+
+        let mut f = floor(2, &path);
+        let mut nodes = Vec::new();
+        parse_floor(&mut f, &mut nodes).unwrap();
+
+        // Die Treppe ist begehbar: der Gang zerfällt nicht in zwei Teile
+        assert_eq!(nodes.len(), 33);
+
+        for n in &nodes {
+            for e in &n.edges {
+                let (x1, x2) = (n.x.min(nodes[e.to].x), n.x.max(nodes[e.to].x));
+                // Kanten über die Treppe sind NBF, alle anderen BF
+                let crosses_stairs = x1 <= 80 && x2 >= 70;
+                let expected = if crosses_stairs {
+                    EdgeKind::NBF
+                } else {
+                    EdgeKind::BF
+                };
+                assert_eq!(e.kind, expected, "Kante ({x1}) -> ({x2})");
+            }
+        }
+        assert!(
+            nodes
+                .iter()
+                .flat_map(|n| &n.edges)
+                .any(|e| e.kind == EdgeKind::NBF)
+        );
+    }
+
+    #[test]
     fn thin_corridor_is_found_and_connected() {
         // Nur 3 px breit (y = 40..=42) – liegt zwischen den Rasterzeilen 30 und 45
         let mask = write_corridor_mask("thin", 40, 42);
@@ -458,16 +574,16 @@ mod tests {
         let info = BuildingInfo {
             id: "id".into(),
             building: "Test".into(),
-            floors: vec![floor(-1, &mask), floor(0, &mask)],
+            floors: vec![floor(-2, &mask), floor(0, &mask)],
         };
         let json_path = std::env::temp_dir().join("campuspath_e2e.json");
-        fs::write(&json_path, serde_json::to_string(&info).unwrap()).unwrap();
+        fs::write(&json_path, building_json(&info)).unwrap();
 
         let (graph, info) = build_graph(json_path.to_str().unwrap()).unwrap();
         assert_eq!(info.floors[0].width, 151);
 
         // Tür (0,0) liegt im weißen Bereich → wird auf den nächsten Gangknoten (7,25) gesnappt,
-        // einmal auf UG1 (-1) und einmal auf EG (0)
+        // einmal auf UG1 (-2) und einmal auf EG (0)
         let r1 = &graph.rooms["R1"];
         assert_eq!(r1.len(), 2);
         assert!(
@@ -488,6 +604,147 @@ mod tests {
             .filter(|e| e.kind == EdgeKind::BF && e.weight == 250)
             .count();
         assert_eq!(lifts, 2);
+    }
+
+    #[test]
+    fn half_floors_are_connected() {
+        // EG (0), EG Z (1), OG1 (2). Die Treppe T1 gibt es überall,
+        // der Aufzug E1 hält nicht auf der Zwischenetage.
+        let mask = write_corridor_mask("half", 25, 50);
+        let mut eg_z = floor(1, &mask);
+        eg_z.elevators.clear();
+        let info = BuildingInfo {
+            id: "id".into(),
+            building: "Test".into(),
+            floors: vec![floor(0, &mask), eg_z, floor(2, &mask)],
+        };
+        let json_path = std::env::temp_dir().join("campuspath_half.json");
+        fs::write(&json_path, building_json(&info)).unwrap();
+
+        let (graph, _) = build_graph(json_path.to_str().unwrap()).unwrap();
+
+        // Treppe: EG → EG Z und EG Z → OG1, je ein halbes Stockwerk = 150 (hin + zurück)
+        let stairs: Vec<&Edge> = graph
+            .nodes
+            .iter()
+            .flat_map(|n| &n.edges)
+            .filter(|e| e.kind == EdgeKind::NBF)
+            .collect();
+        assert_eq!(stairs.len(), 4);
+        assert!(
+            stairs
+                .iter()
+                .all(|e| e.weight == STAIRS_WEIGHT_PER_HALF_FLOOR)
+        );
+
+        // Aufzug: direkt EG → OG1, ein ganzes Stockwerk = 250 (hin + zurück)
+        let nodes = &graph.nodes;
+        let lifts: Vec<(i8, i8)> = nodes
+            .iter()
+            .flat_map(|n| {
+                n.edges
+                    .iter()
+                    .filter(|e| e.kind == EdgeKind::BF && e.weight == 250)
+                    .map(move |e| (n.floor, nodes[e.to].floor))
+            })
+            .collect();
+        assert_eq!(lifts.len(), 2);
+        assert!(lifts.contains(&(0, 2)) && lifts.contains(&(2, 0)));
+    }
+
+    /// Baut einen Graphen aus zwei Stockwerken: EG (0) und OG1 (2), beide mit dem
+    /// Gang-Test-Bild. `change_og1` kann OG1 vorher anpassen.
+    fn two_floor_graph(name: &str, change_og1: impl FnOnce(&mut FloorInfo)) -> BuildingGraph {
+        let mask = write_corridor_mask(name, 25, 50);
+        let mut og1 = floor(2, &mask);
+        change_og1(&mut og1);
+        let info = BuildingInfo {
+            id: "id".into(),
+            building: "Test".into(),
+            floors: vec![floor(0, &mask), og1],
+        };
+        let json_path = std::env::temp_dir().join(format!("campuspath_{name}.json"));
+        fs::write(&json_path, building_json(&info)).unwrap();
+        build_graph(&json_path).unwrap().0
+    }
+
+    /// Alle Kanten, die zwischen zwei verschiedenen Stockwerken liegen.
+    fn floor_edges(graph: &BuildingGraph) -> Vec<(&Node, &Edge)> {
+        graph
+            .nodes
+            .iter()
+            .flat_map(|n| n.edges.iter().map(move |e| (n, e)))
+            .filter(|(n, e)| graph.nodes[e.to].floor != n.floor)
+            .collect()
+    }
+
+    #[test]
+    fn stairs_are_nbf_and_elevators_are_bf() {
+        // Treppe T1 bei (150, 37), Aufzug E1 bei (0, 37) – auf beiden Stockwerken
+        let graph = two_floor_graph("kinds", |_| {});
+        let edges = floor_edges(&graph);
+
+        // je 1 Treppe und 1 Aufzug, jeweils hin + zurück
+        assert_eq!(edges.len(), 4);
+        for (n, e) in edges {
+            if n.x == 150 {
+                assert_eq!(e.kind, EdgeKind::NBF, "Treppe muss NBF sein");
+            } else {
+                assert_eq!(e.kind, EdgeKind::BF, "Aufzug muss BF sein");
+            }
+        }
+    }
+
+    #[test]
+    fn vertical_weight_adds_horizontal_distance() {
+        // Auf OG1 liegt die Treppe 68 px weiter links als im EG
+        // (82 ist genau ein Rasterknoten, also wird nichts verschoben)
+        let graph = two_floor_graph("weights", |og1| {
+            og1.stairs.insert("T1".into(), (82, 37));
+        });
+
+        for (n, e) in floor_edges(&graph) {
+            let other = &graph.nodes[e.to];
+            let dist = horizontal_distance(n, other);
+            if e.kind == EdgeKind::NBF {
+                // EG (150, 37) -> OG1 (82, 37): ganzes Stockwerk + 68 px
+                assert_eq!(dist, 68);
+                assert_eq!(e.weight, 2 * STAIRS_WEIGHT_PER_HALF_FLOOR + 68);
+            } else {
+                // Aufzug liegt oben und unten gleich: nur das Stockwerk zählt
+                assert_eq!(dist, 0);
+                assert_eq!(e.weight, 2 * ELEVATOR_WEIGHT_PER_HALF_FLOOR);
+            }
+        }
+    }
+
+    #[test]
+    fn room_on_two_floors_keeps_doors_from_both() {
+        // R1 hat im EG eine Tür bei (0, 0) und in OG1 eine bei (150, 90)
+        let graph = two_floor_graph("rooms", |og1| {
+            og1.rooms.insert("R1".into(), vec![(150, 90)]);
+        });
+
+        let doors = &graph.rooms["R1"];
+        assert_eq!(doors.len(), 2, "Türen von beiden Stockwerken behalten");
+        let mut floors: Vec<i8> = doors.iter().map(|&id| graph.nodes[id].floor).collect();
+        floors.sort();
+        assert_eq!(floors, vec![0, 2]);
+    }
+
+    #[test]
+    fn parser_fields_are_not_serialized() {
+        let mask = write_corridor_mask("serialize", 25, 50);
+        let json = serde_json::to_value(floor(0, &mask)).unwrap();
+
+        // Frontend-Felder sind drin ...
+        for key in ["floor", "label", "map", "width", "height"] {
+            assert!(json.get(key).is_some(), "{key} fehlt");
+        }
+        // ... Parser-Felder nicht
+        for key in ["mask", "rooms", "stairs", "elevators"] {
+            assert!(json.get(key).is_none(), "{key} sollte nicht drin sein");
+        }
     }
 
     #[test]
