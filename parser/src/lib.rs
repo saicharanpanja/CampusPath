@@ -45,6 +45,10 @@ pub const WALKABLE_THRESHOLD: u8 = 128;
 // ---------------------------------------------------------------------------
 
 /// Ein Stockwerk, so wie es in der JSON steht.
+///
+/// Die Parser-Felder (`mask`, `rooms`, `stairs`, `elevators`) werden aus der JSON
+/// gelesen, aber beim Serialisieren weggelassen. So landen sie nicht in den
+/// Antworten der API ans Frontend.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FloorInfo {
     // Parser + Frontend
@@ -63,13 +67,14 @@ pub struct FloorInfo {
     #[serde(default)]
     pub height: u32,
 
-    // Parser
+    // Parser (nur lesen, nicht an Clients schicken)
+    #[serde(skip_serializing)]
     pub mask: String,
-    #[serde(default)]
+    #[serde(default, skip_serializing)]
     pub rooms: HashMap<String, Vec<(u32, u32)>>,
-    #[serde(default)]
+    #[serde(default, skip_serializing)]
     pub stairs: HashMap<String, (u32, u32)>,
-    #[serde(default)]
+    #[serde(default, skip_serializing)]
     pub elevators: HashMap<String, (u32, u32)>,
 }
 
@@ -438,6 +443,28 @@ mod tests {
         }
     }
 
+    /// Schreibt ein `BuildingInfo` als JSON, wie es in `data/buildings/` liegt.
+    /// (`serde_json::to_string` geht nicht, weil es die Parser-Felder weglässt.)
+    fn building_json(info: &BuildingInfo) -> String {
+        let floors: Vec<_> = info
+            .floors
+            .iter()
+            .map(|f| {
+                serde_json::json!({
+                    "floor": f.floor,
+                    "label": f.label,
+                    "map": f.map,
+                    "mask": f.mask,
+                    "rooms": f.rooms,
+                    "stairs": f.stairs,
+                    "elevators": f.elevators,
+                })
+            })
+            .collect();
+        serde_json::json!({ "id": info.id, "building": info.building, "floors": floors })
+            .to_string()
+    }
+
     #[test]
     fn parse_floor_creates_grid_and_edges() {
         let mask = write_corridor_mask("grid", 25, 50);
@@ -538,7 +565,7 @@ mod tests {
             floors: vec![floor(-2, &mask), floor(0, &mask)],
         };
         let json_path = std::env::temp_dir().join("campuspath_e2e.json");
-        fs::write(&json_path, serde_json::to_string(&info).unwrap()).unwrap();
+        fs::write(&json_path, building_json(&info)).unwrap();
 
         let (graph, info) = build_graph(json_path.to_str().unwrap()).unwrap();
         assert_eq!(info.floors[0].width, 151);
@@ -580,7 +607,7 @@ mod tests {
             floors: vec![floor(0, &mask), eg_z, floor(2, &mask)],
         };
         let json_path = std::env::temp_dir().join("campuspath_half.json");
-        fs::write(&json_path, serde_json::to_string(&info).unwrap()).unwrap();
+        fs::write(&json_path, building_json(&info)).unwrap();
 
         let (graph, _) = build_graph(json_path.to_str().unwrap()).unwrap();
 
@@ -611,6 +638,21 @@ mod tests {
             .collect();
         assert_eq!(lifts.len(), 2);
         assert!(lifts.contains(&(0, 2)) && lifts.contains(&(2, 0)));
+    }
+
+    #[test]
+    fn parser_fields_are_not_serialized() {
+        let mask = write_corridor_mask("serialize", 25, 50);
+        let json = serde_json::to_value(floor(0, &mask)).unwrap();
+
+        // Frontend-Felder sind drin ...
+        for key in ["floor", "label", "map", "width", "height"] {
+            assert!(json.get(key).is_some(), "{key} fehlt");
+        }
+        // ... Parser-Felder nicht
+        for key in ["mask", "rooms", "stairs", "elevators"] {
+            assert!(json.get(key).is_none(), "{key} sollte nicht drin sein");
+        }
     }
 
     #[test]
