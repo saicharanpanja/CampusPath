@@ -79,11 +79,33 @@ pub struct FloorInfo {
 }
 
 /// Das ganze Gebäude: ID, Name + alle Stockwerke.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+///
+/// `subtitle` und `default_start` sind normale Strings:
+/// Fehlen sie in der JSON, setzt serde sie auf "" (leerer String).
+/// So kann die UI den Untertitel direkt anzeigen, ohne `None` prüfen zu müssen.
+///
+/// `thumbnail` und `cover` sind optional:
+/// Fehlen sie in der JSON, setzt serde sie auf `None`.
+///
+/// So funktionieren alte JSON-Dateien ohne diese Felder weiter.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct BuildingInfo {
     pub id: String,
     pub building: String,
     pub floors: Vec<FloorInfo>,
+
+    /// Untertitel, z. B. "Institut für Informatik"
+    #[serde(default)]
+    pub subtitle: String,
+    /// Kleines Vorschaubild für die Gebäudeliste
+    #[serde(default)]
+    pub thumbnail: Option<String>,
+    /// Großes Titelbild des Gebäudes
+    #[serde(default)]
+    pub cover: Option<String>,
+    /// Raum, in dem die Suche standardmäßig startet (z. B. der Eingang)
+    #[serde(default)]
+    pub default_start: String,
 }
 
 // ---------------------------------------------------------------------------
@@ -575,6 +597,7 @@ mod tests {
             id: "id".into(),
             building: "Test".into(),
             floors: vec![floor(-2, &mask), floor(0, &mask)],
+            ..Default::default()
         };
         let json_path = std::env::temp_dir().join("campuspath_e2e.json");
         fs::write(&json_path, building_json(&info)).unwrap();
@@ -617,6 +640,7 @@ mod tests {
             id: "id".into(),
             building: "Test".into(),
             floors: vec![floor(0, &mask), eg_z, floor(2, &mask)],
+            ..Default::default()
         };
         let json_path = std::env::temp_dir().join("campuspath_half.json");
         fs::write(&json_path, building_json(&info)).unwrap();
@@ -662,6 +686,7 @@ mod tests {
             id: "id".into(),
             building: "Test".into(),
             floors: vec![floor(0, &mask), og1],
+            ..Default::default()
         };
         let json_path = std::env::temp_dir().join(format!("campuspath_{name}.json"));
         fs::write(&json_path, building_json(&info)).unwrap();
@@ -745,6 +770,28 @@ mod tests {
         for key in ["mask", "rooms", "stairs", "elevators"] {
             assert!(json.get(key).is_none(), "{key} sollte nicht drin sein");
         }
+    }
+
+    #[test]
+    fn optional_building_fields() {
+        // Alte JSON ohne die neuen Felder:
+        // subtitle und default_start sind leere Strings, thumbnail und cover sind None
+        let old = r#"{ "id": "x", "building": "Alt", "floors": [] }"#;
+        let info: BuildingInfo = serde_json::from_str(old).unwrap();
+        assert_eq!(info.subtitle, "");
+        assert_eq!(info.default_start, "");
+        assert_eq!(info.thumbnail, None);
+        assert_eq!(info.cover, None);
+
+        // Neue JSON mit den Feldern: werden eingelesen
+        let new = r#"{ "id": "x", "building": "Neu", "floors": [],
+                       "subtitle": "Untertitel", "thumbnail": "/t.webp",
+                       "cover": "/i.webp", "default_start": "U101" }"#;
+        let info: BuildingInfo = serde_json::from_str(new).unwrap();
+        assert_eq!(info.subtitle, "Untertitel");
+        assert_eq!(info.thumbnail.as_deref(), Some("/t.webp"));
+        assert_eq!(info.cover.as_deref(), Some("/i.webp"));
+        assert_eq!(info.default_start, "U101");
     }
 
     #[test]
