@@ -3,6 +3,8 @@
 //! Sprint 2: A*-Suche in `find_path` mit `heuristic` (Luftlinie +
 //!           Stockwerk-Unterschied), mehrere Türen pro Raum,
 //!           `barrier_free` überspringt nicht barrierefreie Kanten.
+//! Sprint 3: Tests mit dem echten Gebäude (`tests/real_building.rs`)
+//!           und Beispiel `cargo run -p engine --example route`.
 use parser::{BuildingGraph, EdgeKind, Node, NodeId};
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
