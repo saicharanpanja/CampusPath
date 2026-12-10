@@ -4,6 +4,7 @@
 //! Das Laden dauert ein paar Sekunden, deshalb wird er nur einmal geladen
 //! und alle Tests benutzen denselben Graphen.
 
+use engine::find_path;
 use parser::{BuildingGraph, build_graph};
 use std::sync::OnceLock;
 
@@ -31,4 +32,17 @@ fn real_building_loads() {
     for room in SAMPLE_ROOMS {
         assert!(graph.rooms.contains_key(room), "Raum {room} fehlt");
     }
+}
+
+#[test]
+fn finds_route_between_real_rooms() {
+    let graph = graph();
+    let result = find_path(graph, "A U101", "C U106", false).expect("Weg muss existieren");
+
+    // Der Weg beginnt an einer Tür von A U101 und endet an einer Tür von C U106.
+    let first = result.nodes[0];
+    let last = *result.nodes.last().unwrap();
+    assert!(graph.rooms["A U101"].contains(&first));
+    assert!(graph.rooms["C U106"].contains(&last));
+    assert!(result.total_cost > 0);
 }
