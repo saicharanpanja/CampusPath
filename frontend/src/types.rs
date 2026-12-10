@@ -11,25 +11,19 @@ pub enum SidebarMode {
     Rooms { building_id: String },
 }
 
-/// Welcher Ausschnitt der Karte gerade zu sehen ist.
-/// Brauchen wir, sobald die Karte angezeigt wird (Zoomen und Verschieben).
+/// Kartenausschnitt: Verschiebung in Bildschirm-Pixeln und Zoom (1.0 = Originalgröße).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Viewport {
-    /// Welches Stockwerk angezeigt wird (z. B. -1 = UG1, 0 = EG)
-    pub floor: i8,
-    /// Verschiebung der Karte in Pixeln
-    pub offset_x: f64,
-    pub offset_y: f64,
-    /// Zoomstufe (1.0 = normal)
+    pub pan_x: f64,
+    pub pan_y: f64,
     pub zoom: f64,
 }
 
 impl Default for Viewport {
     fn default() -> Self {
         Viewport {
-            floor: 0,
-            offset_x: 0.0,
-            offset_y: 0.0,
+            pan_x: 0.0,
+            pan_y: 0.0,
             zoom: 1.0,
         }
     }
@@ -55,6 +49,7 @@ pub struct BuildingSummary {
 /// GET /api/buildings/{id}
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 pub struct BuildingResponse {
+    #[serde(flatten)]
     pub info: BuildingInfo,
     pub rooms: Vec<RoomInfo>,
 }
@@ -110,13 +105,11 @@ mod tests {
     fn liest_building_response() {
         // So ungefähr wird der Server antworten (gekürzt).
         let json = r#"{
-            "info": {
                 "building": "Oettingenstraße 67",
                 "floors": [
                     { "floor": -2, "label": "UG1", "map": "/maps/oett67_ug1.webp",
                       "width": 9000, "height": 5000, "mask": "data/masks/oett67_ug1.png" }
-                ]
-            },
+                ],
             "rooms": [
                 { "name": "A U101", "doors": [ { "floor": -2, "x": 7964, "y": 3011 } ] }
             ]

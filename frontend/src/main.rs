@@ -1,120 +1,203 @@
-use frontend::sample_data::{sample_buildings, sample_rooms};
+mod components;
+
+use components::map_panel::MapPanel;
+use frontend::api::{fetch_building, fetch_buildings};
 use frontend::search::filter_by_query;
-use frontend::types::SidebarMode;
+use frontend::types::{BuildingResponse, BuildingSummary};
 use leptos::prelude::*;
+use leptos_router::components::{A, Route, Router, Routes};
+use leptos_router::hooks::use_params_map;
+use leptos_router::path;
 
 fn main() {
     console_error_panic_hook::set_once();
     leptos::mount::mount_to_body(App);
 }
 
-/// Die ganze Seite: Sidebar links, Kartenbereich rechts.
+/// Die ganze Seite
 #[component]
 fn App() -> impl IntoView {
-    // Welche Ansicht hat die Sidebar gerade? Am Anfang: Gebäudeliste.
-    let mode = RwSignal::new(SidebarMode::Buildings);
+    view! {
+        <Router>
+            <Routes fallback=|| view! { <NotFoundView /> }>
+                <Route path=path!("/") view=HomeView />
+                <Route path=path!("/:id") view=BuildingView />
+            </Routes>
+        </Router>
+    }
+}
+
+/// `/` — Gebäudeliste im sidebar.
+#[component]
+fn HomeView() -> impl IntoView {
+    let buildings = LocalResource::new(|| async move { fetch_buildings().await });
 
     view! {
         <div class="app">
-            <Sidebar mode=mode />
+            <aside class="sidebar">
+                <h1>"CampusPath"</h1>
+                <BuildingList buildings=buildings />
+            </aside>
             <main class="map-area">
-                <p>"Karte kommt hier hin"</p>
+                <p>"Bitte ein Gebäude auswählen."</p>
             </main>
         </div>
     }
 }
 
-/// Die Sidebar links: zeigt je nach `mode` die Gebäude- oder die Raumliste.
+/// `/:id` — Raumliste, Karten, Floortoggle.
 #[component]
-fn Sidebar(mode: RwSignal<SidebarMode>) -> impl IntoView {
+fn BuildingView() -> impl IntoView {
+    let params = use_params_map();
+    let building_id = Memo::new(move |_| params.read().get("id").unwrap_or_default());
+
+    // Lädt neu, sobald sich `:id` in der URL ändert.
+    let building = LocalResource::new(move || {
+        let id = building_id.get();
+        async move { fetch_building(&id).await }
+    });
+
+    // Die Stockwerke aus den geladenen Gebäudedaten (leer, solange nichts da ist).
+    let floors = Signal::derive(move || match building.get() {
+        Some(Ok(data)) => data.info.floors,
+        _ => Vec::new(),
+    });
+
     view! {
-        <aside class="sidebar">
-            <h1>"CampusPath"</h1>
-            {move || match mode.get() {
-                SidebarMode::Buildings => view! { <BuildingList mode=mode /> }.into_any(),
-                SidebarMode::Rooms { building_id } => {
-                    view! { <RoomList mode=mode building_id=building_id /> }.into_any()
-                }
-            }}
-        </aside>
+        <div class="app">
+            <aside class="sidebar">
+                <h1>"CampusPath"</h1>
+                <RoomList building_id=building_id building=building />
+            </aside>
+            <main class="map-area">
+                <MapPanel floors=floors />
+            </main>
+        </div>
     }
 }
 
-/// Ansicht 1: Gebäudeliste mit Live-Suche.
+/// Fallback view for unknown URLs.
 #[component]
-fn BuildingList(mode: RwSignal<SidebarMode>) -> impl IntoView {
-    let buildings = sample_buildings();
-    let query = RwSignal::new(String::new());
-
-    // Wird jedes Mal neu berechnet, wenn sich `query` ändert.
-    let filtered = move || filter_by_query(&buildings, &query.get(), |b| b.name.as_str());
-
+fn NotFoundView() -> impl IntoView {
     view! {
-        <h2>"Gebäude"</h2>
-        <input
-            class="search-input"
-            type="search"
-            placeholder="Gebäude suchen …"
-            prop:value=move || query.get()
-            on:input=move |ev| query.set(event_target_value(&ev))
-        />
-        <ul class="item-list">
-            <For
-                each=filtered
-                key=|b| b.id.clone()
-                children=move |b| {
-                    let id = b.id.clone();
-                    view! {
-                        <li>
-                            <button
-                                class="item-button"
-                                on:click=move |_| mode.set(SidebarMode::Rooms { building_id: id.clone() })
-                            >
-                                {b.name}
-                            </button>
-                        </li>
-                    }
-                }
-            />
-        </ul>
+        <div class="app">
+            <aside class="sidebar">
+                <h1>"CampusPath"</h1>
+                <p class="error">"Seite nicht gefunden."</p>
+                <A href="/" attr:class="back-button">
+                    "← Zurück zu den Gebäuden"
+                </A>
+            </aside>
+            <main class="map-area">
+                <p>"Seite nicht gefunden."</p>
+            </main>
+        </div>
     }
 }
 
-/// Ansicht 2: Raumliste eines Gebäudes mit Live-Suche und Zurück-Button.
+/// Gebäudeliste aus Live-Daten zeigen.
 #[component]
-fn RoomList(mode: RwSignal<SidebarMode>, building_id: String) -> impl IntoView {
-    let rooms = sample_rooms(&building_id);
-    let building_name = sample_buildings()
-        .into_iter()
-        .find(|b| b.id == building_id)
-        .map(|b| b.name)
-        .unwrap_or(building_id);
+fn BuildingList(buildings: LocalResource<Result<Vec<BuildingSummary>, String>>) -> impl IntoView {
     let query = RwSignal::new(String::new());
 
-    let filtered = move || filter_by_query(&rooms, &query.get(), |r| r.name.as_str());
+    view! {
+        {move || match buildings.get() {
+            None => view! { <p>"Gebäude werden geladen …"</p> }.into_any(),
+            Some(Err(err)) => {
+                view! { <p class="error">{format!("Gebäude konnten nicht geladen werden: {err}")}</p> }
+                    .into_any()
+            }
+            Some(Ok(_)) => view! {
+                <input
+                    class="search-input"
+                    type="search"
+                    placeholder="Gebäude suchen …"
+                    prop:value=move || query.get()
+                    on:input=move |ev| query.set(event_target_value(&ev))
+                />
+                <ul class="item-list">
+                    <For
+                        each=move || {
+                            buildings
+                                .get()
+                                .and_then(Result::ok)
+                                .map(|list| {
+                                    filter_by_query(&list, &query.get(), |b| b.name.as_str())
+                                })
+                                .unwrap_or_default()
+                        }
+                        key=|b| b.id.clone()
+                        children=move |b| {
+                            let href = format!("/{}", b.id);
+                            view! {
+                                <li>
+                                    <A href=href attr:class="item-button">
+                                        {b.name}
+                                    </A>
+                                </li>
+                            }
+                        }
+                    />
+                </ul>
+            }
+            .into_any(),
+        }}
+    }
+}
+
+/// Raumliste aus Live-Daten zeigen.
+#[component]
+fn RoomList(
+    building_id: Memo<String>,
+    building: LocalResource<Result<BuildingResponse, String>>,
+) -> impl IntoView {
+    let query = RwSignal::new(String::new());
+
+    let building_name = move || match building.get() {
+        Some(Ok(data)) => data.info.building,
+        _ => building_id.get(),
+    };
 
     view! {
-        <button class="back-button" on:click=move |_| mode.set(SidebarMode::Buildings)>
+        <A href="/" attr:class="back-button">
             "← Zurück zu den Gebäuden"
-        </button>
+        </A>
         <h2>{building_name}</h2>
-        <input
-            class="search-input"
-            type="search"
-            placeholder="Raum suchen, z. B. U101 …"
-            prop:value=move || query.get()
-            on:input=move |ev| query.set(event_target_value(&ev))
-        />
-        <ul class="item-list">
-            <For
-                each=filtered
-                key=|r| r.name.clone()
-                children=move |r| {
-                    view! {
-                        <li class="item">{r.name}</li>
-                    }
-                }
-            />
-        </ul>
+        {move || match building.get() {
+            None => view! { <p>"Räume werden geladen …"</p> }.into_any(),
+            Some(Err(err)) => {
+                view! { <p class="error">{format!("Gebäude konnte nicht geladen werden: {err}")}</p> }
+                    .into_any()
+            }
+            Some(Ok(_)) => view! {
+                <input
+                    class="search-input"
+                    type="search"
+                    placeholder="Raum suchen, z. B. U101 …"
+                    prop:value=move || query.get()
+                    on:input=move |ev| query.set(event_target_value(&ev))
+                />
+                <ul class="item-list">
+                    <For
+                        each=move || {
+                            building
+                                .get()
+                                .and_then(Result::ok)
+                                .map(|data| {
+                                    filter_by_query(&data.rooms, &query.get(), |r| r.name.as_str())
+                                })
+                                .unwrap_or_default()
+                        }
+                        key=|r| r.name.clone()
+                        children=move |r| {
+                            view! {
+                                <li class="item">{r.name}</li>
+                            }
+                        }
+                    />
+                </ul>
+            }
+            .into_any(),
+        }}
     }
 }
