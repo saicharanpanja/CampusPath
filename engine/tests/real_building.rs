@@ -5,7 +5,7 @@
 //! und alle Tests benutzen denselben Graphen.
 
 use engine::find_path;
-use parser::{BuildingGraph, NodeId, build_graph};
+use parser::{BuildingGraph, EdgeKind, NodeId, build_graph};
 use std::sync::OnceLock;
 
 /// Die Pfade in der JSON (hier: `masks`) gehen von dort aus.
@@ -73,4 +73,20 @@ fn route_costs_the_same_in_both_directions() {
     let there = find_path(graph, "A U116", "B U103", false).unwrap();
     let back = find_path(graph, "B U103", "A U116", false).unwrap();
     assert_eq!(there.total_cost, back.total_cost);
+}
+
+#[test]
+fn barrier_free_route_uses_no_stairs() {
+    let graph = graph();
+    let normal = find_path(graph, "A U101", "C U106", false).unwrap();
+    let barrier_free = find_path(graph, "A U101", "C U106", true).unwrap();
+
+    // Barrierefrei kann nie billiger sein als normal.
+    assert!(barrier_free.total_cost >= normal.total_cost);
+
+    // Und auf dem barrierefreien Weg ist keine einzige NBF-Kante.
+    for pair in barrier_free.nodes.windows(2) {
+        let edge = edge_between(graph, pair[0], pair[1]).unwrap();
+        assert_eq!(edge.kind, EdgeKind::BF);
+    }
 }
