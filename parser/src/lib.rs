@@ -80,8 +80,13 @@ pub struct FloorInfo {
 
 /// Das ganze Gebäude: ID, Name + alle Stockwerke.
 ///
-/// `subtitle`, `thumbnail`, `cover` und `default_start` sind optional:
+/// `subtitle` und `default_start` sind normale Strings:
+/// Fehlen sie in der JSON, setzt serde sie auf "" (leerer String).
+/// So kann die UI den Untertitel direkt anzeigen, ohne `None` prüfen zu müssen.
+///
+/// `thumbnail` und `cover` sind optional:
 /// Fehlen sie in der JSON, setzt serde sie auf `None`.
+///
 /// So funktionieren alte JSON-Dateien ohne diese Felder weiter.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct BuildingInfo {
@@ -91,7 +96,7 @@ pub struct BuildingInfo {
 
     /// Untertitel, z. B. "Institut für Informatik"
     #[serde(default)]
-    pub subtitle: Option<String>,
+    pub subtitle: String,
     /// Kleines Vorschaubild für die Gebäudeliste
     #[serde(default)]
     pub thumbnail: Option<String>,
@@ -100,7 +105,7 @@ pub struct BuildingInfo {
     pub cover: Option<String>,
     /// Raum, in dem die Suche standardmäßig startet (z. B. der Eingang)
     #[serde(default)]
-    pub default_start: Option<String>,
+    pub default_start: String,
 }
 
 // ---------------------------------------------------------------------------
@@ -769,21 +774,24 @@ mod tests {
 
     #[test]
     fn optional_building_fields() {
-        // Alte JSON ohne die neuen Felder: alles None
+        // Alte JSON ohne die neuen Felder:
+        // subtitle und default_start sind leere Strings, thumbnail und cover sind None
         let old = r#"{ "id": "x", "building": "Alt", "floors": [] }"#;
         let info: BuildingInfo = serde_json::from_str(old).unwrap();
-        assert_eq!(info.subtitle, None);
-        assert_eq!(info.default_start, None);
+        assert_eq!(info.subtitle, "");
+        assert_eq!(info.default_start, "");
+        assert_eq!(info.thumbnail, None);
+        assert_eq!(info.cover, None);
 
         // Neue JSON mit den Feldern: werden eingelesen
         let new = r#"{ "id": "x", "building": "Neu", "floors": [],
                        "subtitle": "Untertitel", "thumbnail": "/t.webp",
                        "cover": "/i.webp", "default_start": "U101" }"#;
         let info: BuildingInfo = serde_json::from_str(new).unwrap();
-        assert_eq!(info.subtitle.as_deref(), Some("Untertitel"));
+        assert_eq!(info.subtitle, "Untertitel");
         assert_eq!(info.thumbnail.as_deref(), Some("/t.webp"));
         assert_eq!(info.cover.as_deref(), Some("/i.webp"));
-        assert_eq!(info.default_start.as_deref(), Some("U101"));
+        assert_eq!(info.default_start, "U101");
     }
 
     #[test]
