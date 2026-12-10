@@ -141,3 +141,8 @@ fn a_star_matches_plain_search() {
         }
     }
 }
+#[test]
+fn unknown_real_room_gives_none() {
+    let graph = graph();
+    assert_eq!(find_path(graph, "A U101", "X999", false), None);
+}
