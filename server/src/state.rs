@@ -19,25 +19,25 @@ struct Door {
 }
 
 #[derive(Clone, Serialize)]
-pub(crate) struct RoomInfo {
+pub struct RoomInfo {
     name: String,
     doors: Vec<Door>,
 }
 
-pub(crate) struct BuildingData {
-    pub(crate) graph: BuildingGraph,
-    pub(crate) info: BuildingInfo,
-    pub(crate) rooms: Vec<RoomInfo>,
+pub struct BuildingData {
+    pub graph: BuildingGraph,
+    pub info: BuildingInfo,
+    pub rooms: Vec<RoomInfo>,
 }
 
-pub(crate) struct AppState {
+pub struct AppState {
     // Building ID from JSON (e.g. "gsp1", "oett67")
-    pub(crate) buildings: HashMap<String, BuildingData>,
+    pub buildings: HashMap<String, BuildingData>,
 }
 
 /// Loads every `*.json` building definition in `dir`, builds its graph,
 /// and collects a deterministically sorted list of rooms and doors.
-pub(crate) fn load_buildings(dir: impl AsRef<Path>) -> Result<AppState, Box<dyn Error>> {
+pub fn load_buildings(dir: impl AsRef<Path>) -> Result<AppState, Box<dyn Error>> {
     let mut json_paths: Vec<PathBuf> = Vec::new();
 
     for entry in fs::read_dir(dir.as_ref())? {
