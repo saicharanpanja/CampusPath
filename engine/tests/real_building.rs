@@ -66,3 +66,11 @@ fn route_is_connected_and_cost_adds_up() {
     }
     assert_eq!(sum, result.total_cost);
 }
+
+#[test]
+fn route_costs_the_same_in_both_directions() {
+    let graph = graph();
+    let there = find_path(graph, "A U116", "B U103", false).unwrap();
+    let back = find_path(graph, "B U103", "A U116", false).unwrap();
+    assert_eq!(there.total_cost, back.total_cost);
+}
