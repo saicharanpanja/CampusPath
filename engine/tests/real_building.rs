@@ -5,7 +5,7 @@
 //! und alle Tests benutzen denselben Graphen.
 
 use engine::find_path;
-use parser::{BuildingGraph, build_graph};
+use parser::{BuildingGraph, NodeId, build_graph};
 use std::sync::OnceLock;
 
 /// Die Pfade in der JSON (hier: `masks`) gehen von dort aus.
@@ -20,6 +20,11 @@ fn graph() -> &'static BuildingGraph {
             .expect("oett67.json laden")
             .0
     })
+}
+
+// Sucht die Kante von `a` nach `b`. `None`, wenn es keine gibt.
+fn edge_between(graph: &BuildingGraph, a: NodeId, b: NodeId) -> Option<&parser::Edge> {
+    graph.nodes[a].edges.iter().find(|edge| edge.to == b)
 }
 
 /// Ein paar echte Räume aus verschiedenen Teilen des Gebäudes.
@@ -45,4 +50,19 @@ fn finds_route_between_real_rooms() {
     assert!(graph.rooms["A U101"].contains(&first));
     assert!(graph.rooms["C U106"].contains(&last));
     assert!(result.total_cost > 0);
+}
+
+#[test]
+fn route_is_connected_and_cost_adds_up() {
+    let graph = graph();
+    let result = find_path(graph, "A U101", "C U106", false).unwrap();
+
+    // Zwei Knoten hintereinander müssen durch eine Kante verbunden sein,
+    // und die Summe ihrer Gewichte muss total_cost ergeben.
+    let mut sum = 0;
+    for pair in result.nodes.windows(2) {
+        let edge = edge_between(graph, pair[0], pair[1]).expect("Knoten nicht verbunden");
+        sum += edge.weight;
+    }
+    assert_eq!(sum, result.total_cost);
 }
