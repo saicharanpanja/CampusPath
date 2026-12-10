@@ -6,6 +6,8 @@
 
 use engine::find_path;
 use parser::{BuildingGraph, EdgeKind, NodeId, build_graph};
+use std::cmp::Reverse;
+use std::collections::BinaryHeap;
 use std::sync::OnceLock;
 
 /// Die Pfade in der JSON (hier: `masks`) gehen von dort aus.
@@ -27,6 +29,36 @@ fn edge_between(graph: &BuildingGraph, a: NodeId, b: NodeId) -> Option<&parser::
     graph.nodes[a].edges.iter().find(|edge| edge.to == b)
 }
 
+// Einfache Suche ohne Schätzung (Dijkstra), nur zum Vergleichen.
+// Gibt die Kosten des kürzesten Wegs zurück.
+fn plain_search(graph: &BuildingGraph, start: &str, goal: &str) -> Option<u32> {
+    let goal_doors = &graph.rooms[goal];
+    let mut cost = vec![u32::MAX; graph.nodes.len()];
+    let mut queue = BinaryHeap::new();
+
+    for &door in &graph.rooms[start] {
+        cost[door] = 0;
+        queue.push(Reverse((0, door)));
+    }
+
+    while let Some(Reverse((current_cost, current))) = queue.pop() {
+        if current_cost > cost[current] {
+            continue;
+        }
+        if goal_doors.contains(&current) {
+            return Some(current_cost);
+        }
+        for edge in &graph.nodes[current].edges {
+            let new_cost = current_cost + edge.weight;
+            if new_cost < cost[edge.to] {
+                cost[edge.to] = new_cost;
+                queue.push(Reverse((new_cost, edge.to)));
+            }
+        }
+    }
+
+    None
+}
 /// Ein paar echte Räume aus verschiedenen Teilen des Gebäudes.
 const SAMPLE_ROOMS: [&str; 6] = ["A U101", "A U116", "U110", "B U103", "U122", "C U106"];
 
@@ -88,5 +120,24 @@ fn barrier_free_route_uses_no_stairs() {
     for pair in barrier_free.nodes.windows(2) {
         let edge = edge_between(graph, pair[0], pair[1]).unwrap();
         assert_eq!(edge.kind, EdgeKind::BF);
+    }
+}
+
+#[test]
+fn a_star_matches_plain_search() {
+    // A* muss überall genau dieselben Kosten finden wie die Suche ohne Schätzung.
+    let graph = graph();
+    for start in SAMPLE_ROOMS {
+        for goal in SAMPLE_ROOMS {
+            if start == goal {
+                continue;
+            }
+            let a_star = find_path(graph, start, goal, false).map(|r| r.total_cost);
+            assert_eq!(
+                a_star,
+                plain_search(graph, start, goal),
+                "{start} -> {goal}"
+            );
+        }
     }
 }
