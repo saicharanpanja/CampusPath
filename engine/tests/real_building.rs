@@ -18,7 +18,7 @@ fn graph() -> &'static BuildingGraph {
     static GRAPH: OnceLock<BuildingGraph> = OnceLock::new();
     GRAPH.get_or_init(|| {
         std::env::set_current_dir(PROJECT_DIR).expect("in den Projektordner wechseln");
-        build_graph("data/buildings/oett67.json")
+        build_graph("data/json/oett67.json")
             .expect("oett67.json laden")
             .0
     })

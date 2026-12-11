@@ -20,7 +20,7 @@ fn main() {
     // Die Pfade in der JSON gehen vom Projektordner aus.
     std::env::set_current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/.."))
         .expect("in den Projektordner wechseln");
-    let (graph, _) = build_graph("data/buildings/oett67.json").expect("oett67.json laden");
+    let (graph, _) = build_graph("data/json/oett67.json").expect("oett67.json laden");
 
     match find_path(&graph, start, goal, barrier_free) {
         Some(result) => {
