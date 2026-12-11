@@ -1,33 +1,17 @@
 //! In-memory server state and startup building data.
-//!
 
-use parser::BuildingGraph;
-pub(crate) use parser::BuildingInfo;
+use parser::{BuildingGraph, BuildingInfo};
 
-use serde::Serialize;
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
 use std::error::Error;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-#[derive(Clone, Serialize)]
-struct Door {
-    floor: i8,
-    x: u32,
-    y: u32,
-}
-
-#[derive(Clone, Serialize)]
-pub struct RoomInfo {
-    name: String,
-    doors: Vec<Door>,
-}
-
 pub struct BuildingData {
     pub graph: BuildingGraph,
     pub info: BuildingInfo,
-    pub rooms: Vec<RoomInfo>,
+    pub rooms: Vec<String>,
 }
 
 pub struct AppState {
@@ -36,7 +20,7 @@ pub struct AppState {
 }
 
 /// Loads every `*.json` building definition in `dir`, builds its graph,
-/// and collects a deterministically sorted list of rooms and doors.
+/// and collects a deterministically sorted list of room names.
 pub fn load_buildings(dir: impl AsRef<Path>) -> Result<AppState, Box<dyn Error>> {
     let mut json_paths: Vec<PathBuf> = Vec::new();
 
@@ -69,31 +53,8 @@ pub fn load_buildings(dir: impl AsRef<Path>) -> Result<AppState, Box<dyn Error>>
     Ok(AppState { buildings })
 }
 
-fn collect_sorted_rooms(graph: &BuildingGraph) -> Vec<RoomInfo> {
-    let mut rooms: Vec<RoomInfo> = graph
-        .rooms
-        .iter()
-        .map(|(name, node_ids)| {
-            let mut doors: Vec<Door> = node_ids
-                .iter()
-                .filter_map(|&id| graph.nodes.get(id))
-                .map(|node| Door {
-                    floor: node.floor,
-                    x: node.x,
-                    y: node.y,
-                })
-                .collect();
-
-            doors.sort_by_key(|d| (d.floor, d.x, d.y));
-
-            RoomInfo {
-                name: name.clone(),
-                doors,
-            }
-        })
-        .collect();
-
-    rooms.sort_by(|a, b| a.name.cmp(&b.name));
-
+fn collect_sorted_rooms(graph: &BuildingGraph) -> Vec<String> {
+    let mut rooms: Vec<String> = graph.rooms.keys().cloned().collect();
+    rooms.sort();
     rooms
 }
