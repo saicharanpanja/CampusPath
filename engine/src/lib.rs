@@ -3,6 +3,8 @@
 //! Sprint 2: A*-Suche in `find_path` mit `heuristic` (Luftlinie +
 //!           Stockwerk-Unterschied), mehrere Türen pro Raum,
 //!           `barrier_free` überspringt nicht barrierefreie Kanten.
+//! Sprint 3: Tests mit dem echten Gebäude (`tests/real_building.rs`)
+//!           und Beispiel `cargo run -p engine --example route`.
 use parser::{BuildingGraph, EdgeKind, Node, NodeId};
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
@@ -98,9 +100,9 @@ pub fn find_path(
     None
 }
 
-/// Geschätzte Kosten pro Stockwerk für die Heuristik.
-/// Echt kostet ein ganzes Stockwerk mindestens 250 (Aufzug: 2 * 125).
-/// Wir nehmen absichtlich weniger, damit die Schätzung nie zu groß ist.
+/// Geschätzte Kosten pro Stockwerk-Stufe für die Heuristik.
+/// Der Parser zählt halbe Stockwerke (-2 = UG1, 0 = EG, 2 = OG1).
+/// Eine Stufe kostet echt mindestens 125 (Aufzug), ein ganzes Stockwerk 250.
 const MIN_FLOOR_COST: u32 = 125;
 
 /// Schätzt die restlichen Kosten von `node` bis zur nächsten Ziel-Tür.
@@ -119,7 +121,7 @@ fn heuristic(node: &Node, goals: &[NodeId], nodes: &[Node]) -> u32 {
         // Satz des Pythagoras. `as u32` rundet ab, so schätzen wir nie zu viel.
         let flat = (dx * dx + dy * dy).sqrt() as u32;
 
-        // Stockwerk-Unterschied, z. B. von -2 (UG) nach 1 ( // Stockwerk-Unterschied, z. B. von -2 (UG) nach 2 = 4.) = 3
+        // Stockwerk-Unterschied in halben Stockwerken, z. B. von -2 (UG1) nach 2 (OG1) = 4.
         let floors = u32::from(node.floor.abs_diff(goal_node.floor));
         let distance = flat + floors * MIN_FLOOR_COST;
 
