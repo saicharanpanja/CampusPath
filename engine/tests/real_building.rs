@@ -146,3 +146,25 @@ fn unknown_real_room_gives_none() {
     let graph = graph();
     assert_eq!(find_path(graph, "A U101", "X999", false), None);
 }
+
+#[test]
+fn finds_route_across_floors() {
+    // A 001 liegt im EG (Stockwerk 0), A U101 im UG1 (Stockwerk -2).
+    let graph = graph();
+    let normal = find_path(graph, "A 001", "A U101", false).unwrap();
+    let barrier_free = find_path(graph, "A 001", "A U101", true).unwrap();
+
+    for result in [&normal, &barrier_free] {
+        let first = &graph.nodes[result.nodes[0]];
+        let last = &graph.nodes[*result.nodes.last().unwrap()];
+        assert_eq!(first.floor, 0);
+        assert_eq!(last.floor, -2);
+    }
+
+    // Barrierefrei geht nur mit dem Aufzug, also ohne NBF-Kanten (Treppen).
+    assert!(barrier_free.total_cost >= normal.total_cost);
+    for pair in barrier_free.nodes.windows(2) {
+        let edge = edge_between(graph, pair[0], pair[1]).unwrap();
+        assert_eq!(edge.kind, EdgeKind::BF);
+    }
+}
