@@ -10,6 +10,9 @@
 //! 3. `connect_floors`: Treppen (NBF) und Aufzüge (BF) zwischen Stockwerken verbinden
 //! 4. `map_rooms`: jede Raumtür auf den nächsten begehbaren Knoten "snappen"
 //! 5. `find_closest_node`: Hilfsfunktion, nächster Knoten zu einer Pixelkoordinate
+//!
+//! Danach kann `check_reachability` (Datei `reachability.rs`) prüfen, ob alle Räume
+//! vom Startraum aus erreichbar sind.
 
 use std::collections::HashMap;
 use std::error::Error;
@@ -17,6 +20,9 @@ use std::fs;
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
+
+mod reachability;
+pub use reachability::{ReachabilityReport, check_reachability};
 
 // ---------------------------------------------------------------------------
 // Konstanten
