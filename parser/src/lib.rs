@@ -10,6 +10,9 @@
 //! 3. `connect_floors`: Treppen (NBF) und Aufzüge (BF) zwischen Stockwerken verbinden
 //! 4. `map_rooms`: jede Raumtür auf den nächsten begehbaren Knoten "snappen"
 //! 5. `find_closest_node`: Hilfsfunktion, nächster Knoten zu einer Pixelkoordinate
+//!
+//! Danach kann `check_reachability` (Datei `reachability.rs`) prüfen, ob alle Räume
+//! vom Startraum aus erreichbar sind.
 
 use std::collections::HashMap;
 use std::error::Error;
@@ -17,6 +20,9 @@ use std::fs;
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
+
+mod reachability;
+pub use reachability::{ReachabilityReport, check_reachability};
 
 // ---------------------------------------------------------------------------
 // Konstanten
@@ -28,6 +34,13 @@ pub const STEP_SIZE: u32 = 15;
 pub const WEIGHT_STRAIGHT: u32 = STEP_SIZE;
 /// Gewicht einer diagonalen Kante (≈ 15 · √2, laut Team-Vorgabe 22).
 pub const WEIGHT_DIAGONAL: u32 = 22;
+/// Ein Knoten gilt als "an der Wand", wenn im Umkreis von so vielen Pixeln
+/// (in x- und y-Richtung) ein nicht begehbarer Pixel liegt.
+pub const WALL_DISTANCE: u32 = 10;
+/// Kleine Strafe auf das Gewicht einer Kante, wenn einer ihrer beiden Knoten
+/// an der Wand liegt. Dadurch ist der Weg durch die Gangmitte für A* billiger
+/// als der gleich lange Weg an der Wand entlang.
+pub const WALL_PENALTY: u32 = 5;
 /// Treppe: Gewicht pro halbem Stockwerk (ganzes Stockwerk = 300).
 pub const STAIRS_WEIGHT_PER_HALF_FLOOR: u32 = 150;
 /// Aufzug: Gewicht pro halbem Stockwerk (ganzes Stockwerk = 250).
@@ -203,6 +216,8 @@ fn load_json(json_path: impl AsRef<Path>) -> Result<BuildingInfo, Box<dyn Error>
 ///   (sonst würde man durch Wände "springen").
 /// * Geht die Linie über einen roten Pixel (Treppe im selben Stockwerk),
 ///   wird die Kante `NBF`, sonst `BF`.
+/// * Liegt einer der beiden Knoten an der Wand (`WALL_DISTANCE`), bekommt die
+///   Kante `WALL_PENALTY` dazu. So führt A* die Route durch die Mitte der Gänge.
 /// * Setzt nebenbei `width` und `height` des Stockwerks aus der Maskengröße.
 fn parse_floor(floor_info: &mut FloorInfo, nodes: &mut Vec<Node>) -> Result<(), Box<dyn Error>> {
     let mask = image::open(&floor_info.mask)?.to_rgb8();
@@ -221,6 +236,26 @@ fn parse_floor(floor_info: &mut FloorInfo, nodes: &mut Vec<Node>) -> Result<(), 
         r >= WALKABLE_THRESHOLD && g < WALKABLE_THRESHOLD && b < WALKABLE_THRESHOLD
     };
     let is_walkable = |x: u32, y: u32| is_path(x, y) || is_stairs(x, y);
+
+    // Liegt in einem Quadrat um (x, y) ein nicht begehbarer Pixel?
+    // Der Bildrand zählt auch als Wand.
+    let near_wall = |x: u32, y: u32| {
+        if x < WALL_DISTANCE
+            || y < WALL_DISTANCE
+            || x + WALL_DISTANCE >= width
+            || y + WALL_DISTANCE >= height
+        {
+            return true;
+        }
+        for ny in y - WALL_DISTANCE..=y + WALL_DISTANCE {
+            for nx in x - WALL_DISTANCE..=x + WALL_DISTANCE {
+                if !is_walkable(nx, ny) {
+                    return true;
+                }
+            }
+        }
+        false
+    };
 
     // Prüft STEP_SIZE + 1 Punkte auf der Linie von a nach b (inkl. Start und Ende).
     // None = Linie geht durch eine Wand, sonst BF oder NBF (wenn eine Treppe dabei ist).
@@ -246,6 +281,9 @@ fn parse_floor(floor_info: &mut FloorInfo, nodes: &mut Vec<Node>) -> Result<(), 
 
     // grid[row * cols + col] = NodeId, falls die Zelle einen Knoten hat
     let mut grid: Vec<Option<NodeId>> = vec![None; (cols * rows) as usize];
+
+    // Die Knoten dieses Stockwerks beginnen ab hier in `nodes`
+    let first_id = nodes.len();
 
     // 1) Knoten anlegen: pro Zelle den begehbaren Pixel nahe der Mitte suchen
     for row in 0..rows {
@@ -280,6 +318,13 @@ fn parse_floor(floor_info: &mut FloorInfo, nodes: &mut Vec<Node>) -> Result<(), 
         }
     }
 
+    // Für jeden neuen Knoten einmal merken, ob er an der Wand liegt.
+    // Index = NodeId - first_id
+    let at_wall: Vec<bool> = nodes[first_id..]
+        .iter()
+        .map(|n| near_wall(n.x, n.y))
+        .collect();
+
     // 2) Kanten anlegen (8 Richtungen).
     // Wir prüfen nur 4 "Vorwärts"-Richtungen und tragen die Kante in beide Knoten ein –
     // so wird jedes Paar genau einmal betrachtet.
@@ -308,6 +353,13 @@ fn parse_floor(floor_info: &mut FloorInfo, nodes: &mut Vec<Node>) -> Result<(), 
                 let Some(kind) = line_kind((nodes[a].x, nodes[a].y), (nodes[b].x, nodes[b].y))
                 else {
                     continue;
+                };
+
+                // Kante an der Wand → etwas teurer
+                let weight = if at_wall[a - first_id] || at_wall[b - first_id] {
+                    weight + WALL_PENALTY
+                } else {
+                    weight
                 };
 
                 nodes[a].edges.push(Edge {
@@ -515,20 +567,37 @@ mod tests {
         let mid = nodes.iter().find(|n| n.x == 82 && n.y == 37).unwrap();
         assert_eq!(mid.edges.len(), 8);
         assert!(mid.edges.iter().all(|e| e.kind == EdgeKind::BF));
-        assert_eq!(
-            mid.edges
+
+        // Die Nachbarn oben (y = 25) und unten (y = 50) liegen an der Wand:
+        // nur links und rechts (y = 37) bleibt das Gewicht ohne Strafe.
+        let count = |w: u32| mid.edges.iter().filter(|e| e.weight == w).count();
+        assert_eq!(count(WEIGHT_STRAIGHT), 2); // links, rechts
+        assert_eq!(count(WEIGHT_STRAIGHT + WALL_PENALTY), 2); // oben, unten
+        assert_eq!(count(WEIGHT_DIAGONAL + WALL_PENALTY), 4); // diagonal
+    }
+
+    #[test]
+    fn edges_at_wall_cost_more_than_in_the_middle() {
+        // Gang von y = 25 bis 50: Knoten liegen auf y = 25 (Wand), 37 (Mitte), 50 (Wand)
+        let mask = write_corridor_mask("wall", 25, 50);
+        let mut f = floor(0, &mask);
+        let mut nodes = Vec::new();
+        parse_floor(&mut f, &mut nodes).unwrap();
+
+        // Gewicht der Kante nach rechts für einen Knoten bei (x, y)
+        let right_edge = |x: u32, y: u32| {
+            let n = nodes.iter().find(|n| n.x == x && n.y == y).unwrap();
+            n.edges
                 .iter()
-                .filter(|e| e.weight == WEIGHT_DIAGONAL)
-                .count(),
-            4
-        );
-        assert_eq!(
-            mid.edges
-                .iter()
-                .filter(|e| e.weight == WEIGHT_STRAIGHT)
-                .count(),
-            4
-        );
+                .find(|e| nodes[e.to].x == x + STEP_SIZE && nodes[e.to].y == y)
+                .unwrap()
+                .weight
+        };
+
+        // In der Mitte: normales Gewicht, an der Wand: mit Strafe
+        assert_eq!(right_edge(67, 37), WEIGHT_STRAIGHT);
+        assert_eq!(right_edge(67, 25), WEIGHT_STRAIGHT + WALL_PENALTY);
+        assert_eq!(right_edge(67, 50), WEIGHT_STRAIGHT + WALL_PENALTY);
     }
 
     #[test]
