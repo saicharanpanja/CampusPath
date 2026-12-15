@@ -3,3 +3,9 @@ backend = "http://localhost:3000/api"
 
 [[proxy]]
 backend = "http://localhost:3000/maps"
+
+[[proxy]]
+backend = "http://localhost:3000/thumbs"
+
+[[proxy]]
+backend = "http://localhost:3000/covers"
