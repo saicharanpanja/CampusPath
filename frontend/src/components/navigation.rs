@@ -14,11 +14,11 @@ pub fn Navigation() -> impl IntoView {
 
     // Alle Raumnamen des Gebäudes.
     let room_names = Signal::derive(move || match ctx.building.get() {
-        Some(Ok(data)) => data.rooms.into_iter().map(|room| room.name).collect(),
+        Some(Ok(data)) => data.rooms,
         _ => Vec::new(),
     });
     let building_name = move || match ctx.building.get() {
-        Some(Ok(data)) => data.info.building,
+        Some(Ok(data)) => data.title,
         _ => id.get(),
     };
 

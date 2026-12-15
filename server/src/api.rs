@@ -11,7 +11,7 @@ use axum::Router;
 use axum::routing::get;
 use std::sync::Arc;
 
-pub(crate) fn router() -> Router<Arc<AppState>> {
+pub fn router() -> Router<Arc<AppState>> {
     Router::new()
         .route("/buildings", get(building_list::get_buildings))
         .route("/buildings/{id}", get(building_info::get_building_by_id))
