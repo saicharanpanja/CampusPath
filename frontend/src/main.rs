@@ -2,13 +2,13 @@ mod components;
 
 use components::map_panel::MapPanel;
 use components::navigation::Navigation;
-use frontend::api::{fetch_building, fetch_buildings};
+use frontend::api::{fetch_building, fetch_buildings, fetch_route};
 use frontend::route::{route_href, start_room};
 use frontend::search::filter_by_query;
-use frontend::types::{BuildingResponse, BuildingSummary};
+use frontend::types::{BuildingResponse, BuildingSummary, RouteResponse};
 use leptos::prelude::*;
 use leptos_router::components::{A, Outlet, ParentRoute, Route, Router, Routes};
-use leptos_router::hooks::use_params_map;
+use leptos_router::hooks::{use_params_map, use_query_map};
 use leptos_router::path;
 
 fn main() {
@@ -58,12 +58,18 @@ fn HomeView() -> impl IntoView {
 pub struct BuildingContext {
     pub building_id: Memo<String>,
     pub building: LocalResource<Result<BuildingResponse, String>>,
+    pub from: Memo<String>,
+    pub to: Memo<String>,
+    pub barrier_free: Memo<bool>,
+    /// None = noch kein Start oder Ziel gewählt.
+    pub route: LocalResource<Option<Result<RouteResponse, String>>>,
 }
 
 /// `/:id` — Raumliste, Karten, Floortoggle.
 #[component]
 fn BuildingView() -> impl IntoView {
     let params = use_params_map();
+    let query = use_query_map();
     let building_id = Memo::new(move |_| params.read().get("id").unwrap_or_default());
 
     // Lädt neu, sobald sich `:id` in der URL ändert.
@@ -72,9 +78,31 @@ fn BuildingView() -> impl IntoView {
         async move { fetch_building(&id).await }
     });
 
+    // Start, Ziel und barrierefrei stehen in der Adresse (`?from=..&to=..&barrier_free=true`).
+    let from = Memo::new(move |_| query.read().get("from").unwrap_or_default());
+    let to = Memo::new(move |_| query.read().get("to").unwrap_or_default());
+    let barrier_free =
+        Memo::new(move |_| query.read().get("barrier_free").as_deref() == Some("true"));
+
+    // Route laden, sobald Start und Ziel feststehen (lädt neu, wenn sich die Adresse ändert).
+    let route = LocalResource::new(move || {
+        let (id, from, to, barrier_free) =
+            (building_id.get(), from.get(), to.get(), barrier_free.get());
+        async move {
+            if from.is_empty() || to.is_empty() {
+                return None;
+            }
+            Some(fetch_route(&id, &from, &to, barrier_free).await)
+        }
+    });
+
     provide_context(BuildingContext {
         building_id,
         building,
+        from,
+        to,
+        barrier_free,
+        route,
     });
 
     // Die Stockwerke aus den geladenen Gebäudedaten (leer, solange nichts da ist).

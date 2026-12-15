@@ -1,5 +1,6 @@
 //! Hilfsfunktionen für die Routen-Seite `/:id/route`.
 
+use crate::search::filter_by_query;
 use crate::types::RoomInfo;
 
 /// Baut die Adresse der Routen-Seite, z. B. `/oett67/route?from=Ein%2FAusgang&to=A%20U101`.
@@ -34,6 +35,13 @@ pub fn start_room(default_start: &str, rooms: &[RoomInfo]) -> String {
     }
 }
 
+/// Die Räume, die ein Suchfeld anbietet: passend zur Suche,
+/// aber ohne den Raum, der im anderen Feld schon gewählt ist.
+pub fn room_choices(names: &[String], query: &str, other: &str) -> Vec<String> {
+    let without_other: Vec<String> = names.iter().filter(|n| *n != other).cloned().collect();
+    filter_by_query(&without_other, query, |n| n.as_str())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -64,5 +72,12 @@ mod tests {
         let rooms = vec![room("001", vec![]), room("Ein/Ausgang", vec![])];
         assert_eq!(start_room("Ein/Ausgang", &rooms), "Ein/Ausgang");
         assert_eq!(start_room("Haupteingang", &rooms), "");
+    }
+
+    #[test]
+    fn versteckt_den_anderen_raum() {
+        let names = vec!["001".to_string(), "002".to_string(), "A U101".to_string()];
+        assert_eq!(room_choices(&names, "00", "001"), vec!["002".to_string()]);
+        assert_eq!(room_choices(&names, "", "A U101").len(), 2);
     }
 }
