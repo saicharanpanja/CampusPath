@@ -1,11 +1,12 @@
 mod components;
 
 use components::map_panel::MapPanel;
+use components::navigation::Navigation;
 use frontend::api::{fetch_building, fetch_buildings};
 use frontend::search::filter_by_query;
 use frontend::types::{BuildingResponse, BuildingSummary};
 use leptos::prelude::*;
-use leptos_router::components::{A, Route, Router, Routes};
+use leptos_router::components::{A, Outlet, ParentRoute, Route, Router, Routes};
 use leptos_router::hooks::use_params_map;
 use leptos_router::path;
 
@@ -21,7 +22,12 @@ fn App() -> impl IntoView {
         <Router>
             <Routes fallback=|| view! { <NotFoundView /> }>
                 <Route path=path!("/") view=HomeView />
-                <Route path=path!("/:id") view=BuildingView />
+                // `/:id` und `/:id/route` teilen sich BuildingView (Karte bleibt stehen),
+                // nur die Seitenleiste (`Outlet`) wechselt.
+                <ParentRoute path=path!("/:id") view=BuildingView>
+                    <Route path=path!("") view=RoomsView />
+                    <Route path=path!("route") view=Navigation />
+                </ParentRoute>
             </Routes>
         </Router>
     }
@@ -45,6 +51,14 @@ fn HomeView() -> impl IntoView {
     }
 }
 
+/// Was `/:id` und `/:id/route` gemeinsam brauchen.
+/// BuildingView legt es mit `provide_context` ab, die Seitenleisten holen es mit `expect_context`.
+#[derive(Clone, Copy)]
+pub struct BuildingContext {
+    pub building_id: Memo<String>,
+    pub building: LocalResource<Result<BuildingResponse, String>>,
+}
+
 /// `/:id` — Raumliste, Karten, Floortoggle.
 #[component]
 fn BuildingView() -> impl IntoView {
@@ -57,6 +71,11 @@ fn BuildingView() -> impl IntoView {
         async move { fetch_building(&id).await }
     });
 
+    provide_context(BuildingContext {
+        building_id,
+        building,
+    });
+
     // Die Stockwerke aus den geladenen Gebäudedaten (leer, solange nichts da ist).
     let floors = Signal::derive(move || match building.get() {
         Some(Ok(data)) => data.info.floors,
@@ -67,13 +86,20 @@ fn BuildingView() -> impl IntoView {
         <div class="app">
             <aside class="sidebar">
                 <h1>"CampusPath"</h1>
-                <RoomList building_id=building_id building=building />
+                <Outlet />
             </aside>
             <main class="map-area">
                 <MapPanel floors=floors />
             </main>
         </div>
     }
+}
+
+/// `/:id` — die Raumliste in der Seitenleiste.
+#[component]
+fn RoomsView() -> impl IntoView {
+    let ctx = expect_context::<BuildingContext>();
+    view! { <RoomList building_id=ctx.building_id building=ctx.building /> }
 }
 
 /// Fallback view for unknown URLs.
