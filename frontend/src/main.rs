@@ -3,6 +3,7 @@ mod components;
 use components::map_panel::MapPanel;
 use components::navigation::Navigation;
 use frontend::api::{fetch_building, fetch_buildings};
+use frontend::route::{route_href, start_room};
 use frontend::search::filter_by_query;
 use frontend::types::{BuildingResponse, BuildingSummary};
 use leptos::prelude::*;
@@ -183,6 +184,11 @@ fn RoomList(
         Some(Ok(data)) => data.info.building,
         _ => building_id.get(),
     };
+    // Startraum für die Routen-Links: der Eingang des Gebäudes, falls es ihn gibt.
+    let start = Memo::new(move |_| match building.get() {
+        Some(Ok(data)) => start_room(&data.info.default_start, &data.rooms),
+        _ => String::new(),
+    });
 
     view! {
         <A href="/" attr:class="back-button">
@@ -216,8 +222,15 @@ fn RoomList(
                         }
                         key=|r| r.name.clone()
                         children=move |r| {
+                            // Klick: Routen-Seite mit diesem Raum als Ziel (Start = Eingang, falls vorhanden).
+                            let name = r.name.clone();
+                            let href = move || route_href(&building_id.get(), &start.get(), &name, false);
                             view! {
-                                <li class="item">{r.name}</li>
+                                <li>
+                                    <A href=href attr:class="item-button">
+                                        {r.name}
+                                    </A>
+                                </li>
                             }
                         }
                     />

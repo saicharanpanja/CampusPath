@@ -58,6 +58,10 @@ pub struct BuildingResponse {
 pub struct BuildingInfo {
     pub building: String,
     pub floors: Vec<FloorInfo>,
+    /// Raum, an dem eine Route normalerweise startet (z. B. "Ein/Ausgang").
+    /// Fehlt er im JSON, ist er leer.
+    #[serde(default)]
+    pub default_start: String,
 }
 
 /// Nur die Felder, die das Frontend braucht.
