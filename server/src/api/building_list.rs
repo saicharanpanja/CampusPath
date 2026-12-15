@@ -9,7 +9,9 @@ use std::sync::Arc;
 #[derive(Serialize)]
 pub(super) struct BuildingSummary {
     id: String,
-    name: String,
+    title: String,
+    subtitle: String,
+    thumbnail: Option<String>,
 }
 
 /// `GET /api/buildings`
@@ -21,11 +23,13 @@ pub(super) async fn get_buildings(
         .values()
         .map(|data| BuildingSummary {
             id: data.info.id.clone(),
-            name: data.info.building.clone(),
+            title: data.info.building.clone(),
+            subtitle: data.info.subtitle.clone(),
+            thumbnail: data.info.thumbnail.clone(),
         })
         .collect();
 
-    list.sort_by(|a, b| a.name.cmp(&b.name));
+    list.sort_by(|a, b| a.title.cmp(&b.title));
 
     Json(list)
 }
