@@ -43,29 +43,22 @@ pub struct NavDraft {
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 pub struct BuildingSummary {
     pub id: String,
-    pub name: String,
+    pub title: String,
+    pub subtitle: String,
+    pub thumbnail: Option<String>,
 }
 
 /// GET /api/buildings/{id}
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 pub struct BuildingResponse {
-    #[serde(flatten)]
-    pub info: BuildingInfo,
-    pub rooms: Vec<RoomInfo>,
-}
-
-#[derive(Clone, Debug, PartialEq, Deserialize)]
-pub struct BuildingInfo {
-    pub building: String,
-    pub floors: Vec<FloorInfo>,
-    /// Raum, an dem eine Route normalerweise startet (z. B. "Ein/Ausgang").
-    /// Fehlt er im JSON, ist er leer.
-    #[serde(default)]
+    pub title: String,
+    pub subtitle: String,
+    pub cover: Option<String>,
     pub default_start: String,
+    pub floors: Vec<FloorInfo>,
+    pub rooms: Vec<String>,
 }
 
-/// Nur die Felder, die das Frontend braucht.
-/// Weitere Felder im JSON (mask, rooms, stairs, ...) ignoriert serde einfach.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 pub struct FloorInfo {
     pub floor: i8,
@@ -73,19 +66,6 @@ pub struct FloorInfo {
     pub map: String,
     pub width: u32,
     pub height: u32,
-}
-
-#[derive(Clone, Debug, PartialEq, Deserialize)]
-pub struct RoomInfo {
-    pub name: String,
-    pub doors: Vec<Door>,
-}
-
-#[derive(Clone, Debug, PartialEq, Deserialize)]
-pub struct Door {
-    pub floor: i8,
-    pub x: u32,
-    pub y: u32,
 }
 
 /// GET /api/buildings/{id}/route?from=..&to=..&barrier_free=..
@@ -109,19 +89,21 @@ mod tests {
     fn liest_building_response() {
         // So ungefähr wird der Server antworten (gekürzt).
         let json = r#"{
-                "building": "Oettingenstraße 67",
+                "title": "Oettingenstraße 67",
+                "subtitle": "München · Englischer Garten",
+                "default_start": "Ein/Ausgang",
                 "floors": [
                     { "floor": -2, "label": "UG1", "map": "/maps/oett67_ug1.webp",
                       "width": 9000, "height": 5000, "mask": "data/masks/oett67_ug1.png" }
                 ],
             "rooms": [
-                { "name": "A U101", "doors": [ { "floor": -2, "x": 7964, "y": 3011 } ] }
+                "A U101"
             ]
         }"#;
 
         let response: BuildingResponse = serde_json::from_str(json).unwrap();
-        assert_eq!(response.info.floors[0].label, "UG1");
-        assert_eq!(response.rooms[0].doors[0].x, 7964);
+        assert_eq!(response.floors[0].label, "UG1");
+        assert_eq!(response.rooms[0], "A U101");
     }
 
     #[test]
