@@ -1,6 +1,6 @@
 [workspace]
 members = [ "parser", "engine", "server", "frontend" ]
-resolver = "2"
+resolver = "3"
 
 [workspace.package]
 version = "0.1.0"
@@ -8,12 +8,16 @@ edition = "2024"
 publish = false
 
 [workspace.dependencies]
-# Internal
 parser = { path = "parser" }
 engine = { path = "engine" }
 
-# External
 axum = "0.8"
-tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 serde = { version = "1", features = ["derive"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 tower-http = { version = "0.6", features = ["cors", "fs"] }
+
+# [dev-dependencies]
+image = "0.25"
+http-body-util = "0.1"
+serde_json = "1"
+tower = { version = "0.5", features = ["util"] }
