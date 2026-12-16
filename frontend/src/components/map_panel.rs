@@ -1,3 +1,4 @@
+use crate::BuildingContext;
 use crate::components::floor_toggle::FloorToggle;
 use crate::components::map_viewer::MapViewer;
 use frontend::floors::default_floor;
@@ -8,14 +9,49 @@ use leptos::prelude::*;
 /// Die Stockwerke (`floors`) bekommt er aus `BuildingView` (vom Server).
 #[component]
 pub fn MapPanel(floors: Signal<Vec<FloorInfo>>) -> impl IntoView {
+    let ctx = expect_context::<BuildingContext>();
+
     // Kartenausschnitt (Verschiebung und Zoom).
     let viewport = RwSignal::new(Viewport::default());
     // Welches Stockwerk ist offen? None = (noch) keins.
     let active_floor = RwSignal::new(None::<i8>);
 
     // Immer wenn neue Stockwerke ankommen (anderes Gebäude, Daten geladen):
-    // mit dem Erdgeschoss starten.
-    Effect::new(move |_| active_floor.set(default_floor(&floors.get())));
+    // mit dem Erdgeschoss starten — außer eine geladene Route gibt bereits ein Start-Stockwerk vor.
+    Effect::new(move |_| {
+        let current_floors = floors.get();
+        if let Some(Some(Ok(route))) = ctx.route.get_untracked()
+            && let Some(first) = route.segments.first()
+            && current_floors.iter().any(|f| f.floor == first.floor)
+        {
+            active_floor.set(Some(first.floor));
+            return;
+        }
+        active_floor.set(default_floor(&current_floors));
+    });
+
+    // Sobald eine Route geladen wird, automatisch auf das Start-Stockwerk (`segments[0].floor`) wechseln.
+    Effect::new(move |_| {
+        if let Some(Some(Ok(route))) = ctx.route.get()
+            && let Some(first) = route.segments.first()
+        {
+            active_floor.set(Some(first.floor));
+        }
+    });
+
+    // Alle Stockwerke der aktuellen Route (für Hervorhebung im FloorToggle).
+    let route_floors = Memo::new(move |_| match ctx.route.get() {
+        Some(Some(Ok(route))) => {
+            let mut list = Vec::new();
+            for seg in &route.segments {
+                if !list.contains(&seg.floor) {
+                    list.push(seg.floor);
+                }
+            }
+            list
+        }
+        _ => Vec::new(),
+    });
 
     // Die Karte des aktiven Stockwerks (falls es eine gibt).
     let map = move || {
@@ -30,7 +66,7 @@ pub fn MapPanel(floors: Signal<Vec<FloorInfo>>) -> impl IntoView {
         }}
         // Die Buttons nur zeigen, wenn ein Stockwerk offen ist.
         <Show when=move || active_floor.get().is_some()>
-            <FloorToggle floors=floors active_floor=active_floor />
+            <FloorToggle floors=floors active_floor=active_floor route_floors=route_floors />
         </Show>
     }
 }

@@ -89,29 +89,34 @@ fn BuildingView() -> impl IntoView {
         })
     });
 
-    // Start, Ziel und barrierefrei aus der Adresse (für die Navigation).
-    let from = Memo::new(move |_| query.read().get("from").unwrap_or_default());
+    // Start, Ziel und barrierefrei aus der Adresse (mit `default_start` als Fallback für `from`).
+    let from = Memo::new(move |_| {
+        query
+            .read()
+            .get("from")
+            .filter(|s| !s.trim().is_empty())
+            .or_else(|| default_start.get())
+            .unwrap_or_default()
+    });
     let to = Memo::new(move |_| query.read().get("to").unwrap_or_default());
-    let barrier_free =
-        Memo::new(move |_| query.read().get("barrier_free").as_deref() == Some("true"));
+    let barrier_free = Memo::new(move |_| {
+        matches!(
+            query.read().get("barrier_free").as_deref(),
+            Some("true" | "1")
+        )
+    });
 
     let route = LocalResource::new(move || {
         let id = building_id.get();
-        let from_query = query.read().get("from").filter(|s| !s.trim().is_empty());
-        let to_query = query.read().get("to").filter(|s| !s.trim().is_empty());
-        let barrier_free = matches!(
-            query.read().get("barrier_free").as_deref(),
-            Some("true" | "1")
-        );
-
-        let from = from_query.or_else(|| default_start.get());
+        let from_val = from.get();
+        let to_val = to.get();
+        let bf = barrier_free.get();
 
         async move {
-            match (from, to_query) {
-                (Some(from), Some(to)) if !id.is_empty() => {
-                    Some(fetch_route(&id, &from, &to, barrier_free).await)
-                }
-                _ => None,
+            if !id.is_empty() && !from_val.trim().is_empty() && !to_val.trim().is_empty() {
+                Some(fetch_route(&id, &from_val, &to_val, bf).await)
+            } else {
+                None
             }
         }
     });

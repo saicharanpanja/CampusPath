@@ -32,14 +32,16 @@ pub fn Navigation() -> impl IntoView {
     let swapped = move || route_href(&id.get(), &to.get(), &from.get(), barrier_free.get());
     let toggled = move || route_href(&id.get(), &from.get(), &to.get(), !barrier_free.get());
 
+    let is_error = move || matches!(ctx.route.get(), Some(Some(Err(_))));
+
     // Was unter den Feldern steht.
     let result = move || {
-        if from.get().is_empty() || to.get().is_empty() {
+        if from.get().trim().is_empty() || to.get().trim().is_empty() {
             return "Bitte Start und Ziel wählen.".to_string();
         }
         match ctx.route.get() {
             None | Some(None) => "Route wird berechnet …".to_string(),
-            Some(Some(Err(err))) => format!("Keine Route gefunden ({err})."),
+            Some(Some(Err(err))) => route_error_message(&err, barrier_free.get()),
             Some(Some(Ok(route))) => format!("Weg-Kosten: {}", route.total_cost),
         }
     };
@@ -61,6 +63,20 @@ pub fn Navigation() -> impl IntoView {
         <A href=toggled attr:class=move || if barrier_free.get() { "barrier-free on" } else { "barrier-free" }>
             {move || if barrier_free.get() { "☑ Barrierefrei" } else { "☐ Barrierefrei" }}
         </A>
-        <p class="route-result">{result}</p>
+        <p class="route-result" class:error=is_error>{result}</p>
+    }
+}
+
+fn route_error_message(err: &str, barrier_free: bool) -> String {
+    if err.starts_with("HTTP 400") {
+        "Ungültiger Start- oder Zielraum.".to_string()
+    } else if err.starts_with("HTTP 404") {
+        if barrier_free {
+            "Kein barrierefreier Weg zwischen Start und Ziel gefunden.".to_string()
+        } else {
+            "Kein Weg zwischen Start und Ziel gefunden.".to_string()
+        }
+    } else {
+        format!("Route konnte nicht geladen werden ({err}).")
     }
 }
