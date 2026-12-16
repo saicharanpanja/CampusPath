@@ -2,6 +2,7 @@ use crate::BuildingContext;
 use crate::components::floor_toggle::FloorToggle;
 use crate::components::map_viewer::MapViewer;
 use frontend::floors::default_floor;
+use frontend::route::route_markers;
 use frontend::types::{FloorInfo, Viewport};
 use leptos::prelude::*;
 
@@ -53,6 +54,13 @@ pub fn MapPanel(floors: Signal<Vec<FloorInfo>>) -> impl IntoView {
         _ => Vec::new(),
     });
 
+    // Die fertige Route (None, solange keine da ist) und ihre roten Markierungen.
+    let route = Signal::derive(move || match ctx.route.get() {
+        Some(Some(Ok(r))) => Some(r),
+        _ => None,
+    });
+    let markers = Signal::derive(move || route_markers(route.get().as_ref()));
+
     // Die Karte des aktiven Stockwerks (falls es eine gibt).
     let map = move || {
         let floor = active_floor.get()?;
@@ -61,7 +69,7 @@ pub fn MapPanel(floors: Signal<Vec<FloorInfo>>) -> impl IntoView {
 
     view! {
         {move || match map() {
-            Some(floor) => view! { <MapViewer floor=floor viewport=viewport /> }.into_any(),
+            Some(floor) => view! { <MapViewer floor=floor viewport=viewport route=route markers=markers /> }.into_any(),
             None => view! { <p>"Für dieses Gebäude gibt es noch keine Karte."</p> }.into_any(),
         }}
         // Die Buttons nur zeigen, wenn ein Stockwerk offen ist.

@@ -1,4 +1,6 @@
-use frontend::types::{FloorInfo, Viewport};
+use crate::components::map_overlay::MapOverlay;
+use frontend::route::Marker;
+use frontend::types::{FloorInfo, RouteResponse, Viewport};
 use leptos::ev::{PointerEvent, WheelEvent};
 use leptos::html::Div;
 use leptos::prelude::*;
@@ -6,8 +8,14 @@ use leptos::prelude::*;
 /// Zeigt die Karte eines Stockwerks: unten das Bild, darüber eine gleich große SVG-Ebene.
 /// Mit der Maus ziehen = verschieben, Mausrad = zoomen.
 #[component]
-pub fn MapViewer(floor: FloorInfo, viewport: RwSignal<Viewport>) -> impl IntoView {
+pub fn MapViewer(
+    floor: FloorInfo,
+    viewport: RwSignal<Viewport>,
+    route: Signal<Option<RouteResponse>>,
+    markers: Signal<Vec<Marker>>,
+) -> impl IntoView {
     let (w, h) = (floor.width, floor.height);
+    let zoom = Signal::derive(move || viewport.get().zoom);
     let container = NodeRef::<Div>::new();
     // Letzte Mausposition beim Ziehen (None = gerade wird nicht gezogen).
     let drag = StoredValue::new(None::<(f64, f64)>);
@@ -65,8 +73,7 @@ pub fn MapViewer(floor: FloorInfo, viewport: RwSignal<Viewport>) -> impl IntoVie
             <div class="map-layer" style=layer_style>
                 <img class="map-image" src=floor.map alt=floor.label width=w height=h draggable="false" />
                 <svg class="map-overlay" viewBox=format!("0 0 {w} {h}") width=w height=h>
-                    // Rahmen um die ganze Karte: zeigt, dass SVG und Bild genau übereinanderliegen.
-                    <rect x="0" y="0" width=w height=h fill="none" stroke="#2680c2" stroke-width="12" />
+                    <MapOverlay floor=floor.floor route=route markers=markers zoom=zoom />
                 </svg>
             </div>
         </div>
