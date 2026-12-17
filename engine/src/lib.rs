@@ -530,4 +530,21 @@ mod tests {
             })
         );
     }
+
+    #[test]
+    fn barrier_free_without_elevator_gives_none() {
+        // Aufzug (Kante 2-4) entfernen: nur noch die Treppe verbindet die Stockwerke.
+        let mut graph = two_floor_graph();
+        graph.nodes[2].edges.retain(|edge| edge.to != 4);
+        graph.nodes[4].edges.retain(|edge| edge.to != 2);
+
+        // Barrierefrei gibt es keinen Weg mehr, normal geht es über die Treppe.
+        assert_eq!(find_path(&graph, "Unten", "Oben", true), None);
+        assert_eq!(
+            find_path(&graph, "Unten", "Oben", false)
+                .unwrap()
+                .total_cost,
+            330
+        );
+    }
 }
