@@ -515,4 +515,19 @@ mod tests {
         // Kein Überlauf-Absturz, der Weg ist nur "zu teuer".
         assert_eq!(find_path(&graph, "Start", "Ziel", false), None);
     }
+
+    #[test]
+    fn rooms_sharing_a_door_cost_nothing() {
+        // "Vorraum" benutzt dieselbe Tür (2) wie A002.
+        let mut graph = test_graph();
+        graph.rooms.insert("Vorraum".to_string(), vec![2]);
+        let result = find_path(&graph, "A002", "Vorraum", false);
+        assert_eq!(
+            result,
+            Some(PathResult {
+                nodes: vec![2],
+                total_cost: 0,
+            })
+        );
+    }
 }
