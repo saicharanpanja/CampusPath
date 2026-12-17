@@ -10,9 +10,11 @@
 //! Aufruf im Hauptordner des Projekts:
 //!   cargo run -p parser --example debug_graph
 //!   cargo run -p parser --example debug_graph -- data/json/oett67.json U101
+//!   cargo run -p parser --example debug_graph -- data/json/oett67.json U101 bf
 //!
 //! 1. Argument: Pfad zur JSON (Standard: DEFAULT_JSON)
 //! 2. Argument: Startraum für die Erreichbarkeitsprüfung (Standard: default_start aus der JSON)
+//! 3. Argument: `bf` = nur barrierefreie Wege prüfen (ohne Treppen)
 //!
 //! Die Bilder landen im Ordner `debug/`, z. B. `debug/oett67_floor_-2.png`.
 
@@ -40,7 +42,8 @@ const ELEVATOR: Rgb<u8> = Rgb([0, 180, 200]);
 fn main() -> Result<(), Box<dyn Error>> {
     let mut args = std::env::args().skip(1);
     let json_path = args.next().unwrap_or_else(|| DEFAULT_JSON.to_string());
-    let start_arg = args.next();
+    let start_arg = args.next().filter(|s| !s.is_empty());
+    let barrier_free = args.next().as_deref() == Some("bf");
 
     let (graph, info) = build_graph(&json_path)?;
     println!(
@@ -56,8 +59,11 @@ fn main() -> Result<(), Box<dyn Error>> {
         println!("Kein Startraum (default_start ist leer), Erreichbarkeit wird nicht geprüft.");
         None
     } else {
-        match check_reachability(&graph, &start_room) {
+        match check_reachability(&graph, &start_room, barrier_free) {
             Ok(report) => {
+                if barrier_free {
+                    println!("Nur barrierefreie Wege (ohne Treppen).");
+                }
                 if report.all_rooms_reachable() {
                     println!("Alle Räume sind von {start_room} aus erreichbar.");
                 } else {

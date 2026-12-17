@@ -4,8 +4,13 @@ authors = ["Tanima Shaikh"]
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
-
+ 
 [dependencies]
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+ 
+[dev-dependencies]
+# Nur für die Tests in tests/real_building.rs (Routen mit dem echten Gebäude)
+engine = { workspace = true }
+ 
