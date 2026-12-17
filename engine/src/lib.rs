@@ -547,4 +547,60 @@ mod tests {
             330
         );
     }
+
+    /// Prüft einen gefundenen Weg: Jeder Schritt ist eine echte Kante
+    /// und die Kosten passen zusammen. Zwischen zwei Knoten kann es zwei
+    /// Kanten geben (Treppe und Aufzug), deshalb nehmen wir die billigste
+    /// erlaubte. Barrierefrei sind nur BF-Kanten erlaubt.
+    fn check_path(graph: &BuildingGraph, result: &PathResult, barrier_free: bool) {
+        let mut sum = 0;
+        for pair in result.nodes.windows(2) {
+            let edge = graph.nodes[pair[0]]
+                .edges
+                .iter()
+                .filter(|edge| edge.to == pair[1])
+                .filter(|edge| !barrier_free || matches!(edge.kind, EdgeKind::BF))
+                .min_by_key(|edge| edge.weight)
+                .expect("Schritt ohne erlaubte Kante");
+            sum += edge.weight;
+        }
+        assert_eq!(sum, result.total_cost);
+    }
+
+    #[test]
+    fn all_found_paths_are_valid() {
+        // Alle Raum-Paare in allen Test-Graphen, normal und barrierefrei.
+        for graph in [test_graph(), grid_with_wall(), two_floor_graph()] {
+            for start in graph.rooms.keys() {
+                for goal in graph.rooms.keys() {
+                    for barrier_free in [false, true] {
+                        if let Some(result) = find_path(&graph, start, goal, barrier_free) {
+                            check_path(&graph, &result, barrier_free);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn stairs_and_elevator_between_same_nodes() {
+        // Treppe (NBF, 100) und Aufzug (BF, 150) verbinden dieselben zwei Knoten.
+        let mut nodes = vec![new_node(0, 0, 0, 0), new_node(1, 0, 0, 2)];
+        connect(&mut nodes, 0, 1, 100, NBF);
+        connect(&mut nodes, 0, 1, 150, BF);
+        let mut rooms = HashMap::new();
+        rooms.insert("Unten".to_string(), vec![0]);
+        rooms.insert("Oben".to_string(), vec![1]);
+        let graph = BuildingGraph { nodes, rooms };
+
+        // Normal die Treppe, barrierefrei der Aufzug, gleiche Knoten.
+        let normal = find_path(&graph, "Unten", "Oben", false).unwrap();
+        let barrier_free = find_path(&graph, "Unten", "Oben", true).unwrap();
+        assert_eq!(normal.total_cost, 100);
+        assert_eq!(barrier_free.total_cost, 150);
+        assert_eq!(normal.nodes, barrier_free.nodes);
+        check_path(&graph, &normal, false);
+        check_path(&graph, &barrier_free, true);
+    }
 }
