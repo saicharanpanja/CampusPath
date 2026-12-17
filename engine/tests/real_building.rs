@@ -24,9 +24,21 @@ fn graph() -> &'static BuildingGraph {
     })
 }
 
-// Sucht die Kante von `a` nach `b`. `None`, wenn es keine gibt.
-fn edge_between(graph: &BuildingGraph, a: NodeId, b: NodeId) -> Option<&parser::Edge> {
-    graph.nodes[a].edges.iter().find(|edge| edge.to == b)
+// Sucht die billigste erlaubte Kante von `a` nach `b`. `None`, wenn es keine gibt.
+// Zwischen zwei Knoten kann es zwei Kanten geben (Treppe und Aufzug).
+// Barrierefrei zählen nur BF-Kanten.
+fn edge_between(
+    graph: &BuildingGraph,
+    a: NodeId,
+    b: NodeId,
+    barrier_free: bool,
+) -> Option<&parser::Edge> {
+    graph.nodes[a]
+        .edges
+        .iter()
+        .filter(|edge| edge.to == b)
+        .filter(|edge| !barrier_free || edge.kind == EdgeKind::BF)
+        .min_by_key(|edge| edge.weight)
 }
 
 // Einfache Suche ohne Schätzung (Dijkstra), nur zum Vergleichen.
@@ -60,7 +72,10 @@ fn plain_search(graph: &BuildingGraph, start: &str, goal: &str) -> Option<u32> {
     None
 }
 /// Ein paar echte Räume aus verschiedenen Teilen des Gebäudes.
-const SAMPLE_ROOMS: [&str; 6] = ["A U101", "A U116", "U110", "B U103", "U122", "C U106"];
+/// "A 001" liegt im EG, die anderen im UG1, so werden auch Wege über Stockwerke verglichen.
+const SAMPLE_ROOMS: [&str; 7] = [
+    "A U101", "A U116", "U110", "B U103", "U122", "C U106", "A 001",
+];
 
 #[test]
 fn real_building_loads() {
@@ -93,7 +108,7 @@ fn route_is_connected_and_cost_adds_up() {
     // und die Summe ihrer Gewichte muss total_cost ergeben.
     let mut sum = 0;
     for pair in result.nodes.windows(2) {
-        let edge = edge_between(graph, pair[0], pair[1]).expect("Knoten nicht verbunden");
+        let edge = edge_between(graph, pair[0], pair[1], false).expect("Knoten nicht verbunden");
         sum += edge.weight;
     }
     assert_eq!(sum, result.total_cost);
@@ -118,7 +133,7 @@ fn barrier_free_route_uses_no_stairs() {
 
     // Und auf dem barrierefreien Weg ist keine einzige NBF-Kante.
     for pair in barrier_free.nodes.windows(2) {
-        let edge = edge_between(graph, pair[0], pair[1]).unwrap();
+        let edge = edge_between(graph, pair[0], pair[1], true).unwrap();
         assert_eq!(edge.kind, EdgeKind::BF);
     }
 }
@@ -164,7 +179,7 @@ fn finds_route_across_floors() {
     // Barrierefrei geht nur mit dem Aufzug, also ohne NBF-Kanten (Treppen).
     assert!(barrier_free.total_cost >= normal.total_cost);
     for pair in barrier_free.nodes.windows(2) {
-        let edge = edge_between(graph, pair[0], pair[1]).unwrap();
+        let edge = edge_between(graph, pair[0], pair[1], true).unwrap();
         assert_eq!(edge.kind, EdgeKind::BF);
     }
 }
