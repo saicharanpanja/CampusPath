@@ -26,6 +26,10 @@ pub fn find_path(
     goal_room: &str,
     barrier_free: bool,
 ) -> Option<PathResult> {
+    // Leerzeichen am Anfang und Ende ignorieren, z. B. " A001 " -> "A001".
+    let start_room = start_room.trim();
+    let goal_room = goal_room.trim();
+
     // Tür-Knoten der beiden Räume holen. `?` gibt sofort None zurück,
     // wenn es den Raum nicht gibt.
     let start_doors = graph.rooms.get(start_room)?;
@@ -462,5 +466,16 @@ mod tests {
                 total_cost: 820,
             })
         );
+    }
+
+    // ---------- Sprint 4: Randfälle ----------
+
+    #[test]
+    fn spaces_around_room_names_are_ignored() {
+        let graph = test_graph();
+        let normal = find_path(&graph, "A001", "A002", false);
+        let with_spaces = find_path(&graph, " A001 ", "  A002", false);
+        assert!(normal.is_some());
+        assert_eq!(normal, with_spaces);
     }
 }
