@@ -39,6 +39,13 @@ pub fn find_path(
     if start_doors.is_empty() || goal_doors.is_empty() {
         return None;
     }
+    // Eine Tür-ID, die es im Graphen nicht gibt, ist ein Fehler in den Daten.
+    // Dann lieber kein Weg als ein Absturz.
+    for &door in start_doors.iter().chain(goal_doors.iter()) {
+        if door >= graph.nodes.len() {
+            return None;
+        }
+    }
     // Start und Ziel sind derselbe Raum: Weg der Länge 0.
     if start_room == goal_room {
         return Some(PathResult {
@@ -90,12 +97,13 @@ pub fn find_path(
             if barrier_free && matches!(edge.kind, EdgeKind::NBF) {
                 continue;
             }
-            let new_cost = cost[current] + edge.weight;
+            // `saturating_add` bleibt bei u32::MAX stehen statt überzulaufen.
+            let new_cost = cost[current].saturating_add(edge.weight);
             if new_cost < cost[edge.to] {
                 cost[edge.to] = new_cost;
                 came_from[edge.to] = Some(current);
                 let estimate = heuristic(&graph.nodes[edge.to], goal_doors, &graph.nodes);
-                queue.push(Reverse((new_cost + estimate, edge.to)));
+                queue.push(Reverse((new_cost.saturating_add(estimate), edge.to)));
             }
         }
     }
@@ -477,5 +485,34 @@ mod tests {
         let with_spaces = find_path(&graph, " A001 ", "  A002", false);
         assert!(normal.is_some());
         assert_eq!(normal, with_spaces);
+    }
+
+    #[test]
+    fn invalid_door_id_gives_none() {
+        // Tür 99 gibt es nicht, der Graph hat nur 6 Knoten.
+        let mut graph = test_graph();
+        graph.rooms.insert("Kaputt".to_string(), vec![99]);
+        assert_eq!(find_path(&graph, "A001", "Kaputt", false), None);
+        assert_eq!(find_path(&graph, "Kaputt", "A001", false), None);
+        assert_eq!(find_path(&graph, "Kaputt", "Kaputt", false), None);
+    }
+
+    #[test]
+    fn huge_weights_do_not_crash() {
+        // 0 --(fast u32::MAX)-- 1 --100-- 2: Die Summe passt nicht in u32.
+        let mut nodes = vec![
+            new_node(0, 0, 0, 0),
+            new_node(1, 15, 0, 0),
+            new_node(2, 30, 0, 0),
+        ];
+        connect(&mut nodes, 0, 1, u32::MAX - 10, BF);
+        connect(&mut nodes, 1, 2, 100, BF);
+        let mut rooms = HashMap::new();
+        rooms.insert("Start".to_string(), vec![0]);
+        rooms.insert("Ziel".to_string(), vec![2]);
+        let graph = BuildingGraph { nodes, rooms };
+
+        // Kein Überlauf-Absturz, der Weg ist nur "zu teuer".
+        assert_eq!(find_path(&graph, "Start", "Ziel", false), None);
     }
 }
