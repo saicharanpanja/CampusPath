@@ -5,6 +5,8 @@
 //!           `barrier_free` überspringt nicht barrierefreie Kanten.
 //! Sprint 3: Tests mit dem echten Gebäude (`tests/real_building.rs`)
 //!           und Beispiel `cargo run -p engine --example route`.
+//! Sprint 4: Randfälle (Leerzeichen im Raumnamen, falsche Tür-IDs,
+//!           sehr große Kosten), mehr Tests und `README.md`.
 use parser::{BuildingGraph, EdgeKind, Node, NodeId};
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
