@@ -9,6 +9,7 @@ pub mod state;
 use std::sync::Arc;
 
 use axum::Router;
+use tower_http::compression::CompressionLayer;
 use tower_http::cors::CorsLayer;
 use tower_http::services::{ServeDir, ServeFile};
 
@@ -20,7 +21,7 @@ const DIST_DIR: &str = "frontend/dist";
 /// Builds the Axum router serving the API, static assets, and SPA frontend.
 ///
 /// Mounts `/api`, `/maps`, `/thumbs`, and `/covers`, with a `frontend/dist`
-/// `index.html` fallback and permissive CORS.
+/// `index.html` fallback, gzip and Brotli compression, and permissive CORS.
 pub fn app(app_state: Arc<state::AppState>) -> Router {
     Router::new()
         .nest("/api", api::router())
@@ -30,6 +31,7 @@ pub fn app(app_state: Arc<state::AppState>) -> Router {
         .fallback_service(
             ServeDir::new(DIST_DIR).fallback(ServeFile::new(format!("{DIST_DIR}/index.html"))),
         )
+        .layer(CompressionLayer::new())
         .layer(CorsLayer::permissive())
         .with_state(app_state)
 }
