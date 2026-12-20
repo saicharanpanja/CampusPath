@@ -603,4 +603,39 @@ mod tests {
         check_path(&graph, &normal, false);
         check_path(&graph, &barrier_free, true);
     }
+
+    #[test]
+    fn works_on_a_large_grid() {
+        // 100 x 100 = 10 000 Knoten, ohne Wände.
+        let size = 100;
+        let id = |x: usize, y: usize| y * size + x;
+        let mut nodes = Vec::new();
+        for y in 0..size {
+            for x in 0..size {
+                nodes.push(new_node(id(x, y), x as u32 * 15, y as u32 * 15, 0));
+            }
+        }
+        for y in 0..size {
+            for x in 0..size {
+                if x + 1 < size {
+                    connect(&mut nodes, id(x, y), id(x + 1, y), 15, BF);
+                }
+                if y + 1 < size {
+                    connect(&mut nodes, id(x, y), id(x, y + 1), 15, BF);
+                }
+                if x + 1 < size && y + 1 < size {
+                    connect(&mut nodes, id(x, y), id(x + 1, y + 1), 22, BF);
+                }
+            }
+        }
+        let mut rooms = HashMap::new();
+        rooms.insert("Ecke1".to_string(), vec![id(0, 0)]);
+        rooms.insert("Ecke2".to_string(), vec![id(size - 1, size - 1)]);
+        let graph = BuildingGraph { nodes, rooms };
+
+        // Von Ecke zu Ecke nur schräg: 99 Schritte * 22 = 2178.
+        let result = find_path(&graph, "Ecke1", "Ecke2", false).unwrap();
+        assert_eq!(result.total_cost, 2178);
+        assert_eq!(result.nodes.len(), 100);
+    }
 }
