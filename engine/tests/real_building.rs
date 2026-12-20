@@ -183,3 +183,19 @@ fn finds_route_across_floors() {
         assert_eq!(edge.kind, EdgeKind::BF);
     }
 }
+
+#[test]
+fn every_room_is_reachable_from_the_entrance() {
+    // Vom Eingang muss man jeden Raum mit einer Tür erreichen können.
+    let graph = graph();
+    let mut missing = Vec::new();
+    for (room, doors) in &graph.rooms {
+        if doors.is_empty() {
+            continue;
+        }
+        if find_path(graph, "Ein/Ausgang", room, false).is_none() {
+            missing.push(room.clone());
+        }
+    }
+    assert!(missing.is_empty(), "Nicht erreichbar: {missing:?}");
+}
