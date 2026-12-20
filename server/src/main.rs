@@ -1,7 +1,8 @@
 //! CampusPath HTTP server.
 //!
 //! Loads building definitions at startup, serves the REST API under `/api`,
-//! and exposes static assets under `/maps`, `/thumbs`, and `/covers`.
+//! exposes static assets under `/maps`, `/thumbs`, and `/covers`, and serves
+//! the frontend SPA from `frontend/dist` with an `index.html` fallback.
 //!
 //! Reads `BIND_ADDR` from the environment (default: `0.0.0.0:3000`).
 

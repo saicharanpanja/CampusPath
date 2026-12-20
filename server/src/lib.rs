@@ -1,27 +1,35 @@
 //! CampusPath server library.
 //!
-//! Exposes application state, REST API routes, and router construction
-//! for both the server binary and integration tests.
+//! Exposes application state and router construction (REST API, static assets,
+//! and SPA frontend fallback) for the server binary and integration tests.
 
-pub mod api;
+mod api;
 pub mod state;
 
-use axum::Router;
 use std::sync::Arc;
+
+use axum::Router;
 use tower_http::cors::CorsLayer;
-use tower_http::services::ServeDir;
+use tower_http::services::{ServeDir, ServeFile};
 
-pub const MAPS_DIR: &str = "data/maps";
-pub const THUMBS_DIR: &str = "data/thumbs";
-pub const COVERS_DIR: &str = "data/covers";
+const MAPS_DIR: &str = "data/maps";
+const THUMBS_DIR: &str = "data/thumbs";
+const COVERS_DIR: &str = "data/covers";
+const DIST_DIR: &str = "frontend/dist";
 
-/// Builds the Axum router with `/api`, `/maps`, `/thumbs`, `/covers`, CORS, and shared `AppState`.
+/// Builds the Axum router serving the API, static assets, and SPA frontend.
+///
+/// Mounts `/api`, `/maps`, `/thumbs`, and `/covers`, with a `frontend/dist`
+/// `index.html` fallback and permissive CORS.
 pub fn app(app_state: Arc<state::AppState>) -> Router {
     Router::new()
         .nest("/api", api::router())
         .nest_service("/maps", ServeDir::new(MAPS_DIR))
         .nest_service("/thumbs", ServeDir::new(THUMBS_DIR))
         .nest_service("/covers", ServeDir::new(COVERS_DIR))
+        .fallback_service(
+            ServeDir::new(DIST_DIR).fallback(ServeFile::new(format!("{DIST_DIR}/index.html"))),
+        )
         .layer(CorsLayer::permissive())
         .with_state(app_state)
 }
