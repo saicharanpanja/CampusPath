@@ -29,7 +29,14 @@ pub fn app(app_state: Arc<state::AppState>) -> Router {
         .nest_service("/thumbs", ServeDir::new(THUMBS_DIR))
         .nest_service("/covers", ServeDir::new(COVERS_DIR))
         .fallback_service(
-            ServeDir::new(DIST_DIR).fallback(ServeFile::new(format!("{DIST_DIR}/index.html"))),
+            ServeDir::new(DIST_DIR)
+                .precompressed_br()
+                .precompressed_gzip()
+                .fallback(
+                    ServeFile::new(format!("{DIST_DIR}/index.html"))
+                        .precompressed_br()
+                        .precompressed_gzip(),
+                ),
         )
         .layer(CompressionLayer::new())
         .layer(CorsLayer::permissive())

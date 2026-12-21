@@ -14,7 +14,7 @@ use std::time::Instant;
 use tokio::net::TcpListener;
 
 const JSON_DIR: &str = "data/json";
-const DEFAULT_BIND_ADDR: &str = "0.0.0.0:3000";
+const DEFAULT_BIND_ADDR: &str = "127.0.0.1:3000";
 
 #[tokio::main]
 async fn main() -> ExitCode {
