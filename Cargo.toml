@@ -1,23 +1,53 @@
 [workspace]
 members = [ "parser", "engine", "server", "frontend" ]
 resolver = "3"
-
+ 
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
 publish = false
-
+ 
 [workspace.dependencies]
 parser = { path = "parser" }
 engine = { path = "engine" }
-
+ 
 axum = "0.8"
 serde = { version = "1", features = ["derive"] }
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 tower-http = { version = "0.6", features = ["cors", "fs"] }
-
+ 
 # [dev-dependencies]
 image = "0.25"
 http-body-util = "0.1"
 serde_json = "1"
 tower = { version = "0.5", features = ["util"] }
+ 
+# Schnellere Tests mit dem echten Gebäude:
+# Die drei Masken von oett67 sind riesig (ca. 10.000 x 7.000 px). Im normalen
+# Debug-Build dauert das Einlesen und Rastern sehr lange. Deshalb werden nur der
+# Parser, die Engine und die Bibliotheken zum PNG-Lesen auch im Debug-Build
+# optimiert. Alles andere (Server, Frontend) bleibt wie bisher.
+[profile.dev.package.parser]
+opt-level = 3
+ 
+[profile.dev.package.engine]
+opt-level = 3
+ 
+[profile.dev.package.image]
+opt-level = 3
+ 
+[profile.dev.package.png]
+opt-level = 3
+ 
+[profile.dev.package.fdeflate]
+opt-level = 3
+ 
+[profile.dev.package.miniz_oxide]
+opt-level = 3
+ 
+[profile.dev.package.crc32fast]
+opt-level = 3
+ 
+[profile.dev.package.simd-adler32]
+opt-level = 3
+ 
