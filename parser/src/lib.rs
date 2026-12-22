@@ -12,7 +12,8 @@
 //! 5. `find_closest_node`: Hilfsfunktion, nächster Knoten zu einer Pixelkoordinate
 //!
 //! Danach kann `check_reachability` (Datei `reachability.rs`) prüfen, ob alle Räume
-//! vom Startraum aus erreichbar sind.
+//! vom Startraum aus erreichbar sind, und `check_doors` (Datei `doors.rs`), ob jede
+//! Tür nah genug an ihrem Knoten liegt.
 
 use std::collections::HashMap;
 use std::error::Error;
@@ -21,7 +22,9 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
+mod doors;
 mod reachability;
+pub use doors::{MAX_DOOR_DISTANCE, MisplacedDoor, check_doors};
 pub use reachability::{ReachabilityReport, check_reachability};
 
 // ---------------------------------------------------------------------------

@@ -5,6 +5,8 @@
 //!           `barrier_free` überspringt nicht barrierefreie Kanten.
 //! Sprint 3: Tests mit dem echten Gebäude (`tests/real_building.rs`)
 //!           und Beispiel `cargo run -p engine --example route`.
+//! Sprint 4: Randfälle (Leerzeichen im Raumnamen, falsche Tür-IDs,
+//!           sehr große Kosten), mehr Tests und `README.md`.
 use parser::{BuildingGraph, EdgeKind, Node, NodeId};
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
@@ -26,6 +28,10 @@ pub fn find_path(
     goal_room: &str,
     barrier_free: bool,
 ) -> Option<PathResult> {
+    // Leerzeichen am Anfang und Ende ignorieren, z. B. " A001 " -> "A001".
+    let start_room = start_room.trim();
+    let goal_room = goal_room.trim();
+
     // Tür-Knoten der beiden Räume holen. `?` gibt sofort None zurück,
     // wenn es den Raum nicht gibt.
     let start_doors = graph.rooms.get(start_room)?;
@@ -34,6 +40,13 @@ pub fn find_path(
     // Ein Raum ohne Tür ist nicht erreichbar.
     if start_doors.is_empty() || goal_doors.is_empty() {
         return None;
+    }
+    // Eine Tür-ID, die es im Graphen nicht gibt, ist ein Fehler in den Daten.
+    // Dann lieber kein Weg als ein Absturz.
+    for &door in start_doors.iter().chain(goal_doors.iter()) {
+        if door >= graph.nodes.len() {
+            return None;
+        }
     }
     // Start und Ziel sind derselbe Raum: Weg der Länge 0.
     if start_room == goal_room {
@@ -86,12 +99,13 @@ pub fn find_path(
             if barrier_free && matches!(edge.kind, EdgeKind::NBF) {
                 continue;
             }
-            let new_cost = cost[current] + edge.weight;
+            // `saturating_add` bleibt bei u32::MAX stehen statt überzulaufen.
+            let new_cost = cost[current].saturating_add(edge.weight);
             if new_cost < cost[edge.to] {
                 cost[edge.to] = new_cost;
                 came_from[edge.to] = Some(current);
                 let estimate = heuristic(&graph.nodes[edge.to], goal_doors, &graph.nodes);
-                queue.push(Reverse((new_cost + estimate, edge.to)));
+                queue.push(Reverse((new_cost.saturating_add(estimate), edge.to)));
             }
         }
     }
@@ -462,5 +476,168 @@ mod tests {
                 total_cost: 820,
             })
         );
+    }
+
+    // ---------- Sprint 4: Randfälle ----------
+
+    #[test]
+    fn spaces_around_room_names_are_ignored() {
+        let graph = test_graph();
+        let normal = find_path(&graph, "A001", "A002", false);
+        let with_spaces = find_path(&graph, " A001 ", "  A002", false);
+        assert!(normal.is_some());
+        assert_eq!(normal, with_spaces);
+    }
+
+    #[test]
+    fn invalid_door_id_gives_none() {
+        // Tür 99 gibt es nicht, der Graph hat nur 6 Knoten.
+        let mut graph = test_graph();
+        graph.rooms.insert("Kaputt".to_string(), vec![99]);
+        assert_eq!(find_path(&graph, "A001", "Kaputt", false), None);
+        assert_eq!(find_path(&graph, "Kaputt", "A001", false), None);
+        assert_eq!(find_path(&graph, "Kaputt", "Kaputt", false), None);
+    }
+
+    #[test]
+    fn huge_weights_do_not_crash() {
+        // 0 --(fast u32::MAX)-- 1 --100-- 2: Die Summe passt nicht in u32.
+        let mut nodes = vec![
+            new_node(0, 0, 0, 0),
+            new_node(1, 15, 0, 0),
+            new_node(2, 30, 0, 0),
+        ];
+        connect(&mut nodes, 0, 1, u32::MAX - 10, BF);
+        connect(&mut nodes, 1, 2, 100, BF);
+        let mut rooms = HashMap::new();
+        rooms.insert("Start".to_string(), vec![0]);
+        rooms.insert("Ziel".to_string(), vec![2]);
+        let graph = BuildingGraph { nodes, rooms };
+
+        // Kein Überlauf-Absturz, der Weg ist nur "zu teuer".
+        assert_eq!(find_path(&graph, "Start", "Ziel", false), None);
+    }
+
+    #[test]
+    fn rooms_sharing_a_door_cost_nothing() {
+        // "Vorraum" benutzt dieselbe Tür (2) wie A002.
+        let mut graph = test_graph();
+        graph.rooms.insert("Vorraum".to_string(), vec![2]);
+        let result = find_path(&graph, "A002", "Vorraum", false);
+        assert_eq!(
+            result,
+            Some(PathResult {
+                nodes: vec![2],
+                total_cost: 0,
+            })
+        );
+    }
+
+    #[test]
+    fn barrier_free_without_elevator_gives_none() {
+        // Aufzug (Kante 2-4) entfernen: nur noch die Treppe verbindet die Stockwerke.
+        let mut graph = two_floor_graph();
+        graph.nodes[2].edges.retain(|edge| edge.to != 4);
+        graph.nodes[4].edges.retain(|edge| edge.to != 2);
+
+        // Barrierefrei gibt es keinen Weg mehr, normal geht es über die Treppe.
+        assert_eq!(find_path(&graph, "Unten", "Oben", true), None);
+        assert_eq!(
+            find_path(&graph, "Unten", "Oben", false)
+                .unwrap()
+                .total_cost,
+            330
+        );
+    }
+
+    /// Prüft einen gefundenen Weg: Jeder Schritt ist eine echte Kante
+    /// und die Kosten passen zusammen. Zwischen zwei Knoten kann es zwei
+    /// Kanten geben (Treppe und Aufzug), deshalb nehmen wir die billigste
+    /// erlaubte. Barrierefrei sind nur BF-Kanten erlaubt.
+    fn check_path(graph: &BuildingGraph, result: &PathResult, barrier_free: bool) {
+        let mut sum = 0;
+        for pair in result.nodes.windows(2) {
+            let edge = graph.nodes[pair[0]]
+                .edges
+                .iter()
+                .filter(|edge| edge.to == pair[1])
+                .filter(|edge| !barrier_free || matches!(edge.kind, EdgeKind::BF))
+                .min_by_key(|edge| edge.weight)
+                .expect("Schritt ohne erlaubte Kante");
+            sum += edge.weight;
+        }
+        assert_eq!(sum, result.total_cost);
+    }
+
+    #[test]
+    fn all_found_paths_are_valid() {
+        // Alle Raum-Paare in allen Test-Graphen, normal und barrierefrei.
+        for graph in [test_graph(), grid_with_wall(), two_floor_graph()] {
+            for start in graph.rooms.keys() {
+                for goal in graph.rooms.keys() {
+                    for barrier_free in [false, true] {
+                        if let Some(result) = find_path(&graph, start, goal, barrier_free) {
+                            check_path(&graph, &result, barrier_free);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn stairs_and_elevator_between_same_nodes() {
+        // Treppe (NBF, 100) und Aufzug (BF, 150) verbinden dieselben zwei Knoten.
+        let mut nodes = vec![new_node(0, 0, 0, 0), new_node(1, 0, 0, 2)];
+        connect(&mut nodes, 0, 1, 100, NBF);
+        connect(&mut nodes, 0, 1, 150, BF);
+        let mut rooms = HashMap::new();
+        rooms.insert("Unten".to_string(), vec![0]);
+        rooms.insert("Oben".to_string(), vec![1]);
+        let graph = BuildingGraph { nodes, rooms };
+
+        // Normal die Treppe, barrierefrei der Aufzug, gleiche Knoten.
+        let normal = find_path(&graph, "Unten", "Oben", false).unwrap();
+        let barrier_free = find_path(&graph, "Unten", "Oben", true).unwrap();
+        assert_eq!(normal.total_cost, 100);
+        assert_eq!(barrier_free.total_cost, 150);
+        assert_eq!(normal.nodes, barrier_free.nodes);
+        check_path(&graph, &normal, false);
+        check_path(&graph, &barrier_free, true);
+    }
+
+    #[test]
+    fn works_on_a_large_grid() {
+        // 100 x 100 = 10 000 Knoten, ohne Wände.
+        let size = 100;
+        let id = |x: usize, y: usize| y * size + x;
+        let mut nodes = Vec::new();
+        for y in 0..size {
+            for x in 0..size {
+                nodes.push(new_node(id(x, y), x as u32 * 15, y as u32 * 15, 0));
+            }
+        }
+        for y in 0..size {
+            for x in 0..size {
+                if x + 1 < size {
+                    connect(&mut nodes, id(x, y), id(x + 1, y), 15, BF);
+                }
+                if y + 1 < size {
+                    connect(&mut nodes, id(x, y), id(x, y + 1), 15, BF);
+                }
+                if x + 1 < size && y + 1 < size {
+                    connect(&mut nodes, id(x, y), id(x + 1, y + 1), 22, BF);
+                }
+            }
+        }
+        let mut rooms = HashMap::new();
+        rooms.insert("Ecke1".to_string(), vec![id(0, 0)]);
+        rooms.insert("Ecke2".to_string(), vec![id(size - 1, size - 1)]);
+        let graph = BuildingGraph { nodes, rooms };
+
+        // Von Ecke zu Ecke nur schräg: 99 Schritte * 22 = 2178.
+        let result = find_path(&graph, "Ecke1", "Ecke2", false).unwrap();
+        assert_eq!(result.total_cost, 2178);
+        assert_eq!(result.nodes.len(), 100);
     }
 }

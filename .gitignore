@@ -4,3 +4,6 @@
 
 # Local editor / IDE settings
 .vscode/
+
+# Bilder von cargo run -p parser --example debug_graph
+/debug
