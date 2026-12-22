@@ -1,23 +1,16 @@
-mod components;
-
-use components::map_panel::MapPanel;
-use components::navigation::Navigation;
-use frontend::api::{fetch_building, fetch_buildings, fetch_route};
-use frontend::search::filter_by_query;
-use frontend::types::{BuildingResponse, BuildingSummary, RouteResponse};
+use crate::api::{fetch_building, fetch_buildings, fetch_route};
+use crate::components::map_panel::MapPanel;
+use crate::components::navigation::Navigation;
+use crate::search::filter_by_query;
+use crate::types::{BuildingResponse, BuildingSummary, RouteResponse};
 use leptos::prelude::*;
 use leptos_router::components::{A, Outlet, ParentRoute, Route, Router, Routes};
 use leptos_router::hooks::{use_params_map, use_query_map};
 use leptos_router::path;
 
-fn main() {
-    console_error_panic_hook::set_once();
-    leptos::mount::mount_to_body(App);
-}
-
 /// Die ganze Seite
 #[component]
-fn App() -> impl IntoView {
+pub fn App() -> impl IntoView {
     view! {
         <Router>
             <Routes fallback=|| view! { <NotFoundView /> }>

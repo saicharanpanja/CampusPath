@@ -1,9 +1,9 @@
-use crate::BuildingContext;
+use crate::app::BuildingContext;
 use crate::components::floor_toggle::FloorToggle;
 use crate::components::map_viewer::MapViewer;
-use frontend::floors::default_floor;
-use frontend::route::route_markers;
-use frontend::types::{FloorInfo, Viewport};
+use crate::floors::default_floor;
+use crate::route::route_markers;
+use crate::types::{FloorInfo, Viewport};
 use leptos::prelude::*;
 
 /// Der Kartenbereich eines Gebäudes.

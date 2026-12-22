@@ -1,6 +1,6 @@
 use crate::components::map_overlay::MapOverlay;
-use frontend::route::Marker;
-use frontend::types::{FloorInfo, RouteResponse, Viewport};
+use crate::route::Marker;
+use crate::types::{FloorInfo, RouteResponse, Viewport};
 use leptos::ev::{PointerEvent, WheelEvent};
 use leptos::html::Div;
 use leptos::prelude::*;

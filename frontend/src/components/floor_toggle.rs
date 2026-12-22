@@ -1,4 +1,4 @@
-use frontend::types::FloorInfo;
+use crate::types::FloorInfo;
 use leptos::prelude::*;
 
 /// Buttons zum Wechseln des Stockwerks (z. B. OG1, EG, UG1), oberstes Stockwerk oben.

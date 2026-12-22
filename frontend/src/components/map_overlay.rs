@@ -1,6 +1,6 @@
-use frontend::route::Marker;
-use frontend::route::dots_along;
-use frontend::types::RouteResponse;
+use crate::route::Marker;
+use crate::route::dots_along;
+use crate::types::RouteResponse;
 use leptos::prelude::*;
 
 /// LMU-Grün für die Route, Rot für Start, Ziel und Türen.

@@ -1,4 +1,4 @@
-use frontend::route::room_choices;
+use crate::route::room_choices;
 use leptos::prelude::*;
 use leptos_router::components::A;
 

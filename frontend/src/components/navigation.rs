@@ -1,6 +1,6 @@
-use crate::BuildingContext;
+use crate::app::BuildingContext;
 use crate::components::room_search_input::RoomSearchInput;
-use frontend::route::route_href;
+use crate::route::route_href;
 use leptos::prelude::*;
 use leptos_router::components::A;
 
