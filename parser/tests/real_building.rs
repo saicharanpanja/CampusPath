@@ -64,14 +64,16 @@ fn room_names(floor: &FloorInfo) -> Vec<&str> {
 }
 
 /// Art der Kante zwischen zwei aufeinanderfolgenden Knoten einer Route (BF oder NBF).
-/// Gibt es mehrere, zählt die billigste (die nimmt auch A*).
-fn edge_kind(graph: &BuildingGraph, a: NodeId, b: NodeId) -> EdgeKind {
+/// Gibt es mehrere (z. B. Treppe und Aufzug zwischen denselben Knoten), zählt die
+/// billigste erlaubte, genau wie bei A*. Barrierefrei sind nur BF-Kanten erlaubt.
+fn edge_kind(graph: &BuildingGraph, a: NodeId, b: NodeId, barrier_free: bool) -> EdgeKind {
     graph.nodes[a]
         .edges
         .iter()
         .filter(|e| e.to == b)
+        .filter(|e| !barrier_free || e.kind == EdgeKind::BF)
         .min_by_key(|e| e.weight)
-        .unwrap_or_else(|| panic!("keine Kante zwischen {a} und {b}"))
+        .unwrap_or_else(|| panic!("keine erlaubte Kante zwischen {a} und {b}"))
         .kind
 }
 
@@ -240,7 +242,7 @@ fn barrier_free_routes_use_no_stairs() {
         assert!(route.total_cost >= normal.total_cost, "{goal}");
         for step in route.nodes.windows(2) {
             assert_eq!(
-                edge_kind(graph, step[0], step[1]),
+                edge_kind(graph, step[0], step[1], true),
                 EdgeKind::BF,
                 "Treppe auf dem Weg zu {goal}"
             );
