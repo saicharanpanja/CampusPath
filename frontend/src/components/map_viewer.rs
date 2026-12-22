@@ -20,13 +20,24 @@ pub fn MapViewer(
     // Letzte Mausposition beim Ziehen (None = gerade wird nicht gezogen).
     let drag = StoredValue::new(None::<(f64, f64)>);
 
-    // Sobald der Bereich auf der Seite ist: Karte einpassen.
-    Effect::new(move |_| {
-        if let Some(el) = container.get() {
+    // Die ganze Karte mittig in den sichtbaren Bereich einpassen.
+    let fit = move || {
+        if let Some(el) = container.get_untracked() {
             let (vw, vh) = (el.client_width() as f64, el.client_height() as f64);
             viewport.set(Viewport::fit(w as f64, h as f64, vw, vh));
         }
+    };
+
+    // Sobald der Bereich auf der Seite ist (neues Gebäude oder Stockwerk): Karte einpassen.
+    Effect::new(move |_| {
+        if container.get().is_some() {
+            fit();
+        }
     });
+
+    // Fenstergröße geändert (auch Vollbild an/aus): neu einpassen.
+    let resize = window_event_listener(leptos::ev::resize, move |_| fit());
+    on_cleanup(move || resize.remove());
 
     let on_down = move |ev: PointerEvent| {
         drag.set_value(Some((ev.client_x() as f64, ev.client_y() as f64)));
