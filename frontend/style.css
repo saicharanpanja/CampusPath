@@ -249,6 +249,33 @@ body {
   border-radius: 6px;
 }
 
+/* ---------- Lade-, Leer- und Fehlerzustände (Sprint 4) ---------- */
+.status {
+  margin: 0;
+  color: #627d98;
+  font-style: italic;
+}
+
+.error {
+  margin: 0;
+  color: #c62828;
+}
+
+.route-result.loading {
+  color: #627d98;
+  font-style: italic;
+}
+
+.route-result.error {
+  background: #fdecea;
+}
+
+.room-empty {
+  padding: 6px 8px;
+  color: #627d98;
+  font-style: italic;
+}
+
 /* Stockwerke, über die die Route führt */
 .floor-button.has-route {
   box-shadow: inset 0 0 0 2px #00883a;

@@ -1,4 +1,5 @@
 use crate::route::room_choices;
+use crate::search::no_results;
 use leptos::prelude::*;
 use leptos_router::components::A;
 
@@ -55,6 +56,9 @@ pub fn RoomSearchInput(
                             }
                         }
                     />
+                    <Show when=move || choices().is_empty()>
+                        <li class="room-empty">{move || no_results(&query.get())}</li>
+                    </Show>
                 </ul>
             </Show>
         </div>

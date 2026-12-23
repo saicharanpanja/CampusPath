@@ -1,7 +1,7 @@
 use crate::api::{fetch_building, fetch_buildings, fetch_route};
 use crate::components::map_panel::MapPanel;
 use crate::components::navigation::Navigation;
-use crate::search::filter_by_query;
+use crate::search::{filter_by_query, no_results};
 use crate::types::{BuildingResponse, BuildingSummary, RouteResponse};
 use leptos::prelude::*;
 use leptos_router::components::{A, Outlet, ParentRoute, Route, Router, Routes};
@@ -180,9 +180,18 @@ fn NotFoundView() -> impl IntoView {
 fn BuildingList(buildings: LocalResource<Result<Vec<BuildingSummary>, String>>) -> impl IntoView {
     let query = RwSignal::new(String::new());
 
+    // Gebäude, die zur Suche passen.
+    let matches = move || {
+        buildings
+            .get()
+            .and_then(Result::ok)
+            .map(|list| filter_by_query(&list, &query.get(), |b| b.title.as_str()))
+            .unwrap_or_default()
+    };
+
     view! {
         {move || match buildings.get() {
-            None => view! { <p>"Gebäude werden geladen …"</p> }.into_any(),
+            None => view! { <p class="status">"Gebäude werden geladen …"</p> }.into_any(),
             Some(Err(err)) => {
                 view! { <p class="error">{format!("Gebäude konnten nicht geladen werden: {err}")}</p> }
                     .into_any()
@@ -197,15 +206,7 @@ fn BuildingList(buildings: LocalResource<Result<Vec<BuildingSummary>, String>>) 
                 />
                 <ul class="item-list">
                     <For
-                        each=move || {
-                            buildings
-                                .get()
-                                .and_then(Result::ok)
-                                .map(|list| {
-                                    filter_by_query(&list, &query.get(), |b| b.title.as_str())
-                                })
-                                .unwrap_or_default()
-                        }
+                        each=matches
                         key=|b| b.id.clone()
                         children=move |b| {
                             let href = format!("/{}", b.id);
@@ -219,6 +220,9 @@ fn BuildingList(buildings: LocalResource<Result<Vec<BuildingSummary>, String>>) 
                         }
                     />
                 </ul>
+                <Show when=move || matches().is_empty()>
+                    <p class="status">{move || no_results(&query.get())}</p>
+                </Show>
             }
             .into_any(),
         }}
@@ -239,13 +243,22 @@ fn RoomList(
         _ => building_id.get(),
     };
 
+    // Räume, die zur Suche passen.
+    let matches = move || {
+        building
+            .get()
+            .and_then(Result::ok)
+            .map(|data| filter_by_query(&data.rooms, &query.get(), |r| r.as_str()))
+            .unwrap_or_default()
+    };
+
     view! {
         <A href="/" attr:class="back-button">
             "← Zurück zu den Gebäuden"
         </A>
         <h2>{building_name}</h2>
         {move || match building.get() {
-            None => view! { <p>"Räume werden geladen …"</p> }.into_any(),
+            None => view! { <p class="status">"Räume werden geladen …"</p> }.into_any(),
             Some(Err(err)) => {
                 view! { <p class="error">{format!("Gebäude konnte nicht geladen werden: {err}")}</p> }
                     .into_any()
@@ -260,15 +273,7 @@ fn RoomList(
                 />
                 <ul class="item-list">
                     <For
-                        each=move || {
-                            building
-                                .get()
-                                .and_then(Result::ok)
-                                .map(|data| {
-                                    filter_by_query(&data.rooms, &query.get(), |r| r.as_str())
-                                })
-                                .unwrap_or_default()
-                        }
+                        each=matches
                         key=|r| r.clone()
                         children=move |r| {
                             let to = r.clone();
@@ -298,6 +303,9 @@ fn RoomList(
                         }
                     />
                 </ul>
+                <Show when=move || matches().is_empty()>
+                    <p class="status">{move || no_results(&query.get())}</p>
+                </Show>
             }
             .into_any(),
         }}

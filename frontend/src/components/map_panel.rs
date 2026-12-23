@@ -70,7 +70,11 @@ pub fn MapPanel(floors: Signal<Vec<FloorInfo>>) -> impl IntoView {
     view! {
         {move || match map() {
             Some(floor) => view! { <MapViewer floor=floor viewport=viewport route=route markers=markers /> }.into_any(),
-            None => view! { <p>"Für dieses Gebäude gibt es noch keine Karte."</p> }.into_any(),
+            None => match ctx.building.get() {
+                None => view! { <p class="status">"Karte wird geladen …"</p> }.into_any(),
+                Some(Err(_)) => view! { <p class="error">"Karte konnte nicht geladen werden."</p> }.into_any(),
+                Some(Ok(_)) => view! { <p class="status">"Für dieses Gebäude gibt es noch keine Karte."</p> }.into_any(),
+            },
         }}
         // Die Buttons nur zeigen, wenn ein Stockwerk offen ist.
         <Show when=move || active_floor.get().is_some()>
