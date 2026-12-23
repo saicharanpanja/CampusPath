@@ -2,6 +2,7 @@
 
 use crate::search::filter_by_query;
 use crate::types::RouteResponse;
+use crate::viewport::MIN_ZOOM;
 
 /// Baut die Adresse der Routen-Seite, z. B. `/oett67/route?from=Ein%2FAusgang&to=A%20U101`.
 /// Leere Räume werden weggelassen, `barrier_free` steht nur drin, wenn es an ist.
@@ -62,6 +63,12 @@ pub fn route_markers(route: Option<&RouteResponse>) -> Vec<Marker> {
         })
     });
     start.into_iter().chain(end).collect()
+}
+
+/// Rechnet eine Größe in Bildschirm-Pixeln in Kartenpixel um.
+/// So sind Punkte und Marker bei jeder Zoomstufe gleich groß auf dem Bildschirm.
+pub fn screen_px(px: f64, zoom: f64) -> f64 {
+    px / zoom.max(MIN_ZOOM)
 }
 
 /// Punkte für die gepunktete Linie: alle `spacing` Kartenpixel ein Punkt entlang der Route.
@@ -166,5 +173,12 @@ mod tests {
         let dots = dots_along(&[(0, 0), (30, 0), (30, 40)], 50.0);
         assert_eq!(dots, vec![(0.0, 0.0), (30.0, 20.0)]);
         assert!(dots_along(&[], 10.0).is_empty());
+    }
+    #[test]
+    fn bildschirm_pixel_in_kartenpixel() {
+        assert_eq!(screen_px(8.0, 1.0), 8.0);
+        assert_eq!(screen_px(8.0, 0.5), 16.0);
+        // Zoom 0 darf nicht durch 0 teilen.
+        assert!(screen_px(8.0, 0.0).is_finite());
     }
 }
