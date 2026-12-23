@@ -14,8 +14,8 @@ engine = { path = "engine" }
 axum = "0.8"
 serde = { version = "1", features = ["derive"] }
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
-tower-http = { version = "0.6", features = ["cors", "fs"] }
- 
+tower-http = { version = "0.6", features = ["cors", "fs", "compression-gzip","compression-br"] }
+
 # [dev-dependencies]
 image = "0.25"
 http-body-util = "0.1"

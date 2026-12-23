@@ -1,0 +1,32 @@
+# Version control, CI, and local tooling
+.git
+.githooks
+.github
+.gitignore
+.vscode
+rust-toolchain.toml
+
+# Build outputs (host target/ or stale dist/)
+target
+**/target
+frontend/dist
+
+# Docker files
+Dockerfile*
+.dockerignore
+docker-compose*.yml
+compose*.yml
+
+# Docs, scripts, and local environment files
+*.md
+.idea
+.DS_Store
+Thumbs.db
+*.swp
+*.log
+*.tmp
+.env
+.env.*
+__pycache__
+*.pyc
+.venv
