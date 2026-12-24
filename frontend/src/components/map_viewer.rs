@@ -13,6 +13,7 @@ pub fn MapViewer(
     viewport: RwSignal<Viewport>,
     route: Signal<Option<RouteResponse>>,
     markers: Signal<Vec<Marker>>,
+    view_size: RwSignal<(f64, f64)>,
 ) -> impl IntoView {
     let (w, h) = (floor.width, floor.height);
     let zoom = Signal::derive(move || viewport.get().zoom);
@@ -24,6 +25,7 @@ pub fn MapViewer(
     let fit = move || {
         if let Some(el) = container.get_untracked() {
             let (vw, vh) = (el.client_width() as f64, el.client_height() as f64);
+            view_size.set((vw, vh));
             viewport.set(Viewport::fit(w as f64, h as f64, vw, vh));
         }
     };

@@ -36,9 +36,13 @@ fn HomeView() -> impl IntoView {
             <aside class="sidebar">
                 <h1>"CampusPath"</h1>
                 <BuildingList buildings=buildings />
+                <footer class="sidebar-footer">"CampusPath · v0.1"</footer>
             </aside>
             <main class="map-area">
-                <p>"Bitte ein Gebäude auswählen."</p>
+                <div class="welcome">
+                    <p class="welcome-quote">"„Finde deinen Weg über den Campus – Raum für Raum.“"</p>
+                    <p>"Bitte links ein Gebäude auswählen."</p>
+                </div>
             </main>
         </div>
     }
