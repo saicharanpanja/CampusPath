@@ -1,9 +1,9 @@
-use crate::BuildingContext;
+use crate::app::BuildingContext;
 use crate::components::floor_toggle::FloorToggle;
 use crate::components::map_viewer::MapViewer;
-use frontend::floors::default_floor;
-use frontend::route::route_markers;
-use frontend::types::{FloorInfo, Viewport};
+use crate::floors::default_floor;
+use crate::route::route_markers;
+use crate::types::{FloorInfo, Viewport};
 use leptos::prelude::*;
 
 /// Der Kartenbereich eines Gebäudes.
@@ -16,6 +16,15 @@ pub fn MapPanel(floors: Signal<Vec<FloorInfo>>) -> impl IntoView {
     let viewport = RwSignal::new(Viewport::default());
     // Welches Stockwerk ist offen? None = (noch) keins.
     let active_floor = RwSignal::new(None::<i8>);
+
+    // Größe des sichtbaren Kartenbereichs (für die Zoom-Buttons).
+    let view_size = RwSignal::new((0.0, 0.0));
+
+    // Zoom-Buttons: um die Mitte des Kartenbereichs zoomen.
+    let zoom_by = move |factor: f64| {
+        let (vw, vh) = view_size.get_untracked();
+        viewport.update(|v| v.zoom_at(factor, vw / 2.0, vh / 2.0));
+    };
 
     // Immer wenn neue Stockwerke ankommen (anderes Gebäude, Daten geladen):
     // mit dem Erdgeschoss starten — außer eine geladene Route gibt bereits ein Start-Stockwerk vor.
@@ -69,12 +78,20 @@ pub fn MapPanel(floors: Signal<Vec<FloorInfo>>) -> impl IntoView {
 
     view! {
         {move || match map() {
-            Some(floor) => view! { <MapViewer floor=floor viewport=viewport route=route markers=markers /> }.into_any(),
-            None => view! { <p>"Für dieses Gebäude gibt es noch keine Karte."</p> }.into_any(),
+            Some(floor) => view! { <MapViewer floor=floor viewport=viewport route=route markers=markers view_size=view_size /> }.into_any(),
+            None => match ctx.building.get() {
+                None => view! { <p class="status">"Karte wird geladen …"</p> }.into_any(),
+                Some(Err(_)) => view! { <p class="error">"Karte konnte nicht geladen werden."</p> }.into_any(),
+                Some(Ok(_)) => view! { <p class="status">"Für dieses Gebäude gibt es noch keine Karte."</p> }.into_any(),
+            },
         }}
         // Die Buttons nur zeigen, wenn ein Stockwerk offen ist.
         <Show when=move || active_floor.get().is_some()>
             <FloorToggle floors=floors active_floor=active_floor route_floors=route_floors />
+            <div class="zoom-toggle">
+                <button class="floor-button" title="Hineinzoomen" on:click=move |_| zoom_by(1.25)>"+"</button>
+                <button class="floor-button" title="Herauszoomen" on:click=move |_| zoom_by(1.0 / 1.25)>"−"</button>
+            </div>
         </Show>
     }
 }

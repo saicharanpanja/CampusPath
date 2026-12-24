@@ -15,6 +15,16 @@ pub fn filter_by_query<T: Clone>(items: &[T], query: &str, name_of: impl Fn(&T) 
         .collect()
 }
 
+/// Text, wenn eine Liste leer ist: mit Suchbegriff "Nichts gefunden …", sonst "Keine Einträge …".
+pub fn no_results(query: &str) -> String {
+    let query = query.trim();
+    if query.is_empty() {
+        "Keine Einträge vorhanden.".to_string()
+    } else {
+        format!("Nichts gefunden für „{query}“.")
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -47,5 +57,11 @@ mod tests {
         assert_eq!(result, vec!["A U101", "B U102", "U120"]);
         let result = filter_by_query(&rooms, "b", |r| r.as_str());
         assert_eq!(result, vec!["B U102"]);
+    }
+
+    #[test]
+    fn text_fuer_leere_liste() {
+        assert_eq!(no_results(" xyz "), "Nichts gefunden für „xyz“.");
+        assert_eq!(no_results(""), "Keine Einträge vorhanden.");
     }
 }

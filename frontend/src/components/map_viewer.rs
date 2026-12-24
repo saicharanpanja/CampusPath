@@ -1,6 +1,6 @@
 use crate::components::map_overlay::MapOverlay;
-use frontend::route::Marker;
-use frontend::types::{FloorInfo, RouteResponse, Viewport};
+use crate::route::Marker;
+use crate::types::{FloorInfo, RouteResponse, Viewport};
 use leptos::ev::{PointerEvent, WheelEvent};
 use leptos::html::Div;
 use leptos::prelude::*;
@@ -13,6 +13,7 @@ pub fn MapViewer(
     viewport: RwSignal<Viewport>,
     route: Signal<Option<RouteResponse>>,
     markers: Signal<Vec<Marker>>,
+    view_size: RwSignal<(f64, f64)>,
 ) -> impl IntoView {
     let (w, h) = (floor.width, floor.height);
     let zoom = Signal::derive(move || viewport.get().zoom);
@@ -20,13 +21,25 @@ pub fn MapViewer(
     // Letzte Mausposition beim Ziehen (None = gerade wird nicht gezogen).
     let drag = StoredValue::new(None::<(f64, f64)>);
 
-    // Sobald der Bereich auf der Seite ist: Karte einpassen.
-    Effect::new(move |_| {
-        if let Some(el) = container.get() {
+    // Die ganze Karte mittig in den sichtbaren Bereich einpassen.
+    let fit = move || {
+        if let Some(el) = container.get_untracked() {
             let (vw, vh) = (el.client_width() as f64, el.client_height() as f64);
+            view_size.set((vw, vh));
             viewport.set(Viewport::fit(w as f64, h as f64, vw, vh));
         }
+    };
+
+    // Sobald der Bereich auf der Seite ist (neues Gebäude oder Stockwerk): Karte einpassen.
+    Effect::new(move |_| {
+        if container.get().is_some() {
+            fit();
+        }
     });
+
+    // Fenstergröße geändert (auch Vollbild an/aus): neu einpassen.
+    let resize = window_event_listener(leptos::ev::resize, move |_| fit());
+    on_cleanup(move || resize.remove());
 
     let on_down = move |ev: PointerEvent| {
         drag.set_value(Some((ev.client_x() as f64, ev.client_y() as f64)));

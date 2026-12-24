@@ -1,23 +1,16 @@
-mod components;
-
-use components::map_panel::MapPanel;
-use components::navigation::Navigation;
-use frontend::api::{fetch_building, fetch_buildings, fetch_route};
-use frontend::search::filter_by_query;
-use frontend::types::{BuildingResponse, BuildingSummary, RouteResponse};
+use crate::api::{fetch_building, fetch_buildings, fetch_route};
+use crate::components::map_panel::MapPanel;
+use crate::components::navigation::Navigation;
+use crate::search::{filter_by_query, no_results};
+use crate::types::{BuildingResponse, BuildingSummary, RouteResponse};
 use leptos::prelude::*;
 use leptos_router::components::{A, Outlet, ParentRoute, Route, Router, Routes};
 use leptos_router::hooks::{use_params_map, use_query_map};
 use leptos_router::path;
 
-fn main() {
-    console_error_panic_hook::set_once();
-    leptos::mount::mount_to_body(App);
-}
-
 /// Die ganze Seite
 #[component]
-fn App() -> impl IntoView {
+pub fn App() -> impl IntoView {
     view! {
         <Router>
             <Routes fallback=|| view! { <NotFoundView /> }>
@@ -43,9 +36,13 @@ fn HomeView() -> impl IntoView {
             <aside class="sidebar">
                 <h1>"CampusPath"</h1>
                 <BuildingList buildings=buildings />
+                <footer class="sidebar-footer">"CampusPath · v0.1"</footer>
             </aside>
             <main class="map-area">
-                <p>"Bitte ein Gebäude auswählen."</p>
+                <div class="welcome">
+                    <p class="welcome-quote">"„Finde deinen Weg über den Campus – Raum für Raum.“"</p>
+                    <p>"Bitte links ein Gebäude auswählen."</p>
+                </div>
             </main>
         </div>
     }
@@ -187,9 +184,18 @@ fn NotFoundView() -> impl IntoView {
 fn BuildingList(buildings: LocalResource<Result<Vec<BuildingSummary>, String>>) -> impl IntoView {
     let query = RwSignal::new(String::new());
 
+    // Gebäude, die zur Suche passen.
+    let matches = move || {
+        buildings
+            .get()
+            .and_then(Result::ok)
+            .map(|list| filter_by_query(&list, &query.get(), |b| b.title.as_str()))
+            .unwrap_or_default()
+    };
+
     view! {
         {move || match buildings.get() {
-            None => view! { <p>"Gebäude werden geladen …"</p> }.into_any(),
+            None => view! { <p class="status">"Gebäude werden geladen …"</p> }.into_any(),
             Some(Err(err)) => {
                 view! { <p class="error">{format!("Gebäude konnten nicht geladen werden: {err}")}</p> }
                     .into_any()
@@ -204,15 +210,7 @@ fn BuildingList(buildings: LocalResource<Result<Vec<BuildingSummary>, String>>) 
                 />
                 <ul class="item-list">
                     <For
-                        each=move || {
-                            buildings
-                                .get()
-                                .and_then(Result::ok)
-                                .map(|list| {
-                                    filter_by_query(&list, &query.get(), |b| b.title.as_str())
-                                })
-                                .unwrap_or_default()
-                        }
+                        each=matches
                         key=|b| b.id.clone()
                         children=move |b| {
                             let href = format!("/{}", b.id);
@@ -226,6 +224,9 @@ fn BuildingList(buildings: LocalResource<Result<Vec<BuildingSummary>, String>>) 
                         }
                     />
                 </ul>
+                <Show when=move || matches().is_empty()>
+                    <p class="status">{move || no_results(&query.get())}</p>
+                </Show>
             }
             .into_any(),
         }}
@@ -246,13 +247,22 @@ fn RoomList(
         _ => building_id.get(),
     };
 
+    // Räume, die zur Suche passen.
+    let matches = move || {
+        building
+            .get()
+            .and_then(Result::ok)
+            .map(|data| filter_by_query(&data.rooms, &query.get(), |r| r.as_str()))
+            .unwrap_or_default()
+    };
+
     view! {
         <A href="/" attr:class="back-button">
             "← Zurück zu den Gebäuden"
         </A>
         <h2>{building_name}</h2>
         {move || match building.get() {
-            None => view! { <p>"Räume werden geladen …"</p> }.into_any(),
+            None => view! { <p class="status">"Räume werden geladen …"</p> }.into_any(),
             Some(Err(err)) => {
                 view! { <p class="error">{format!("Gebäude konnte nicht geladen werden: {err}")}</p> }
                     .into_any()
@@ -267,15 +277,7 @@ fn RoomList(
                 />
                 <ul class="item-list">
                     <For
-                        each=move || {
-                            building
-                                .get()
-                                .and_then(Result::ok)
-                                .map(|data| {
-                                    filter_by_query(&data.rooms, &query.get(), |r| r.as_str())
-                                })
-                                .unwrap_or_default()
-                        }
+                        each=matches
                         key=|r| r.clone()
                         children=move |r| {
                             let to = r.clone();
@@ -305,6 +307,9 @@ fn RoomList(
                         }
                     />
                 </ul>
+                <Show when=move || matches().is_empty()>
+                    <p class="status">{move || no_results(&query.get())}</p>
+                </Show>
             }
             .into_any(),
         }}

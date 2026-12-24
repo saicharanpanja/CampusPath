@@ -1,6 +1,6 @@
-use crate::BuildingContext;
+use crate::app::BuildingContext;
 use crate::components::room_search_input::RoomSearchInput;
-use frontend::route::route_href;
+use crate::route::route_href;
 use leptos::prelude::*;
 use leptos_router::components::A;
 
@@ -33,6 +33,11 @@ pub fn Navigation() -> impl IntoView {
     let toggled = move || route_href(&id.get(), &from.get(), &to.get(), !barrier_free.get());
 
     let is_error = move || matches!(ctx.route.get(), Some(Some(Err(_))));
+    let is_loading = move || {
+        !from.get().trim().is_empty()
+            && !to.get().trim().is_empty()
+            && matches!(ctx.route.get(), None | Some(None))
+    };
 
     // Was unter den Feldern steht.
     let result = move || {
@@ -63,7 +68,7 @@ pub fn Navigation() -> impl IntoView {
         <A href=toggled attr:class=move || if barrier_free.get() { "barrier-free on" } else { "barrier-free" }>
             {move || if barrier_free.get() { "☑ Barrierefrei" } else { "☐ Barrierefrei" }}
         </A>
-        <p class="route-result" class:error=is_error>{result}</p>
+        <p class="route-result" class:error=is_error class:loading=is_loading>{result}</p>
     }
 }
 

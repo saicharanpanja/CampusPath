@@ -1,11 +1,18 @@
-use frontend::route::Marker;
-use frontend::route::dots_along;
-use frontend::types::RouteResponse;
+use crate::route::Marker;
+use crate::route::{dots_along, screen_px};
+use crate::types::RouteResponse;
 use leptos::prelude::*;
 
-/// LMU-Grün für die Route, Rot für Start, Ziel und Türen.
+/// LMU-Grün für die Route, Rot für Start und Ziel.
 const ROUTE_GREEN: &str = "#00883A";
 const MARKER_RED: &str = "#D93025";
+
+/// Größen in Bildschirm-Pixeln (bei jeder Zoomstufe gleich groß).
+const DOT_RADIUS: f64 = 5.0;
+const DOT_STROKE: f64 = 1.5;
+const DOT_SPACING: f64 = 16.0;
+const MARKER_RADIUS: f64 = 10.0;
+const MARKER_STROKE: f64 = 3.0;
 
 /// Zeichnet auf die SVG-Ebene des MapViewers: die Route als grüne Punkte
 /// und rote Markierungen, jeweils nur für das Stockwerk `floor`.
@@ -17,9 +24,9 @@ pub fn MapOverlay(
     markers: Signal<Vec<Marker>>,
     zoom: Signal<f64>,
 ) -> impl IntoView {
-    // Punkte der Route auf diesem Stockwerk, etwa alle 14 Bildschirm-Pixel einer.
+    // Punkte der Route auf diesem Stockwerk, alle DOT_SPACING Bildschirm-Pixel einer.
     let dots = move || {
-        let spacing = 14.0 / zoom.get();
+        let spacing = screen_px(DOT_SPACING, zoom.get());
         match route.get() {
             Some(route) => route
                 .segments
@@ -34,7 +41,7 @@ pub fn MapOverlay(
     view! {
         <g class="route-dots">
             {move || {
-                let (r, w) = (4.0 / zoom.get(), 1.5 / zoom.get());
+                let (r, w) = (screen_px(DOT_RADIUS, zoom.get()), screen_px(DOT_STROKE, zoom.get()));
                 dots()
                     .into_iter()
                     .map(|(x, y)| {
@@ -45,7 +52,7 @@ pub fn MapOverlay(
         </g>
         <g class="route-markers">
             {move || {
-                let (r, w) = (8.0 / zoom.get(), 3.0 / zoom.get());
+                let (r, w) = (screen_px(MARKER_RADIUS, zoom.get()), screen_px(MARKER_STROKE, zoom.get()));
                 markers
                     .get()
                     .into_iter()
